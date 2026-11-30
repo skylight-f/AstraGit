@@ -30,7 +30,7 @@ import { useGitOperationNoticePlacement } from './useGitOperationNoticePlacement
 import type { GitTagManagementRequest } from '../repository/GitTagManagementDialog.js';
 import { searchDestinationAvailable } from '../../search/workspaceSearchState.js';
 import { describeUserFacingError, splitGitRemoteBranch } from '@astragit/shared';
-import { gitFailureCode, gitFailureContext, gitFailureTitle } from './gitOperationFeedback.js';
+import { gitFailureCode, gitFailureContext, gitFailureTitle, gitOperationBusyState } from './gitOperationFeedback.js';
 import { createApplyStashConfirmation } from '../stash/applyStashConfirmation.js';
 import { usePushBatch } from '../repository/usePushBatch.js';
 import type { BranchKind, BusyState, ChangeStage, ExecutionOutcome, GitContextEvent, GitContextTarget, GitDiffOptions, OperationTone, ProjectGitWorkbenchProps, PushSelection } from './gitWorkbenchTypes.js';
@@ -476,7 +476,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
     actionBusyRef.current = true;
     requestVersionRef.current += 1;
     projectGitWorkbenchCacheEntry(props.client, props.project.id).request = null;
-    setBusy({ repositoryId: repository.id, action: action.type });
+    setBusy(gitOperationBusyState(repository.id, action));
     setError(null);
     setCheckoutNotice(null);
     const previousOperationErrors = { ...operationErrorsByRepositoryRef.current };
@@ -510,7 +510,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
         ? await commitThenPush({ snapshot: repository.snapshot, message: action.message, options: action.options, target: commitPush.target,
           execute: next => props.client.executeProjectGitAction(projectId, repository.id, next),
           onCommitted: committed => { committedHead = committed.result.headSha; commitPush.onCommitted(); },
-          onPushing: next => { failureAction = next; setBusy({ repositoryId: repository.id, action: 'push' }); },
+          onPushing: next => { failureAction = next; setBusy(gitOperationBusyState(repository.id, next)); },
         })
         : await props.client.executeProjectGitAction(projectId, repository.id, preparedAction);
       // A read started while Git was writing can still contain the previous index.

@@ -1284,7 +1284,7 @@ export function PullDialog(props: {
         </main>
         <footer>
           {submitting ? <GitOperationProgress repositoryName={props.repository.name}
-            action={submitting === 'fetch' ? (props.zh ? '刷新远程分支' : 'Refresh remote branches') : props.zh ? '拉取' : 'Pull'}
+            action={submitting === 'fetch' ? (props.zh ? '刷新远程分支…' : 'Refresh remote branches…') : props.zh ? '拉取…' : 'Pull…'}
           /> : null}
           <Button variant="secondary" disabled={locked} onClick={props.onClose}>
             {props.zh ? '取消' : 'Cancel'}
@@ -1419,7 +1419,8 @@ export function PushDialog(props: {
               </fieldset>
               {submitting ? <GitOperationProgress
                 repositoryName={props.repositories.find(item => item.id === activePush?.repositoryId)?.name}
-                action={props.zh ? '推送' : 'Push'}
+                action={props.zh ? '正在推送' : 'Pushing'}
+                detail={activePush?.pushDestination}
               /> : null}
             </div>
           ) : null}

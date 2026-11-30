@@ -83,6 +83,7 @@
 /* 操作提示脱离文档流，出现和消失均不改变工作台各面板高度。 */
 .git-operation-notice {
   position: absolute;
+  box-sizing: border-box;
   inset-block-end: var(--base-git-operation-notice-bottom, 12px);
   inset-inline-end: 12px;
   z-index: 10;
@@ -96,6 +97,12 @@
   border-radius: 12px;
   background: var(--base-product-panel);
   box-shadow: 0 4px 18px rgb(0 0 0 / 12%);
+}
+.git-operation-notice > .git-operation-progress {
+  flex: 1;
+}
+.git-operation-notice > .git-operation-progress + button {
+  flex: none;
 }
 .git-operation-notice-actions {
   display: flex;

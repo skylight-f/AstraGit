@@ -26,7 +26,7 @@ import { GitOperationStopButton } from '../components/GitOperationProgress.js';
 import { GitPaneSeparator, workspacePaneReferenceWidth } from '../components/GitPaneSeparator.js';
 import type { BusyState, ExecutionOutcome } from '../workbench/gitWorkbenchTypes.js';
 import { reportApplicationError, VisibleApplicationError } from '../../../ui/ApplicationErrorDialog.js';
-import { gitConflictMessage, gitFailureText, gitFailureTitle, gitPostActionRefreshError } from '../workbench/gitOperationFeedback.js';
+import { gitConflictMessage, gitFailureText, gitFailureTitle, gitOperationBusyState, gitPostActionRefreshError } from '../workbench/gitOperationFeedback.js';
 import './sourceGit.css';
 import { Select } from '../../../ui/FormControls.js';
 
@@ -306,7 +306,7 @@ export function ProjectSourceChanges(props: {
   const stopBatchButton = <GitOperationStopButton zh={zh} size="compact" onStop={stopBatch} onStopError={reason => setError(gitFailureText(reason))} />;
   async function execute(repository: ProjectGitRepositoryWorkbenchItem, action: ProjectGitAction, name: string): Promise<ExecutionOutcome> {
     if (busyRef.current || locked) return null;
-    busyRef.current = true; setOperation({ repositoryId: repository.id, action: action.type }); onBusyChange(true); setError(''); setFeedback('');
+    busyRef.current = true; setOperation(gitOperationBusyState(repository.id, action)); onBusyChange(true); setError(''); setFeedback('');
     delete operationErrors.current[repository.id];
     refreshVersion.current += 1; projectGitWorkbenchCacheEntry(client, project.id).request = null;
     try {

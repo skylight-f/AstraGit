@@ -4,7 +4,7 @@ import type { ProjectGitTab } from '../../projects/projectWorkspacePersistence.j
 import type { GitSearchNavigation } from '../../search/workspaceSearchState.js';
 import type { DashboardClient, ProjectGitAction, ProjectRecord } from '../../../api/apiClient.js';
 
-export type BusyState = { repositoryId: string; action: ProjectGitAction['type'] } | null;
+export type BusyState = { repositoryId: string; action: ProjectGitAction['type']; pushDestination?: string } | null;
 
 export type OperationTone = 'success' | 'warning' | 'error';
 

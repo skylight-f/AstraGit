@@ -256,7 +256,11 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
       {stagePreferenceNotice && !busy && !selectedRepository?.snapshot.integrationState && !checkoutNotice ? <aside className="git-operation-notice"><span role="status">{stagePreferenceNotice}</span><Button variant="secondary" size="compact" onClick={() => setStagePreferenceNotice('')}>{zh ? '关闭' : 'Close'}</Button></aside> : null}
       {busy && !pushOpen && !pullOpen ? (
         <aside className="git-operation-notice" aria-label={zh ? "Git 操作状态" : "Git operation status"}>
-          <GitOperationProgress repositoryName={activeOperationRepository?.name} action={operationActionLabels[busy.action][zh ? 0 : 1]} />
+          <GitOperationProgress
+            repositoryName={activeOperationRepository?.name}
+            action={busy.action === 'push' ? (zh ? '正在推送' : 'Pushing') : `${operationActionLabels[busy.action][zh ? 0 : 1]}…`}
+            detail={busy.pushDestination}
+          />
           <GitOperationStopButton zh={zh} size="compact" onStop={() => stopOperation(busy.repositoryId)} onStopError={reportWorkbenchError} />
         </aside>
       ) : null}

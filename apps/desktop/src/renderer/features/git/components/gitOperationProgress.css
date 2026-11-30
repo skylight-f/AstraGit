@@ -22,16 +22,9 @@
   flex-direction: column;
   min-inline-size: 0;
   font-size: var(--base-type-size-label);
-}
-
-.git-operation-notice-status strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-inline-size: 240px;
+  overflow-wrap: anywhere;
 }
 
 .git-operation-notice-status > span > span {
   color: var(--base-product-muted);
-  overflow-wrap: anywhere;
 }

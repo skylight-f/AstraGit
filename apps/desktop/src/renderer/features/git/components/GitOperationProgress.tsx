@@ -5,15 +5,17 @@ import { Button } from '../../../ui/Button.js';
 
 export type CancelGitAction = () => Promise<{ cancelled: boolean }>;
 
-export function GitOperationProgress({ repositoryName, action }: {
+export function GitOperationProgress({ repositoryName, action, detail }: {
   repositoryName?: string;
   action: string;
+  detail?: string;
 }) {
   return <span className="git-operation-notice-status git-operation-progress" role="status">
     <CircleNotchIcon className="project-git-spinner" aria-hidden="true" />
     <span>
-      {repositoryName ? <strong title={repositoryName}>{repositoryName}</strong> : null}
-      <span>{action}…</span>
+      {repositoryName ? <strong>{repositoryName}</strong> : null}
+      <span>{action}</span>
+      {detail ? <span>{detail}</span> : null}
     </span>
   </span>;
 }

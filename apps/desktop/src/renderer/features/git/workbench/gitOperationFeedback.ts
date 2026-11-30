@@ -1,5 +1,12 @@
 import { describeUserFacingError, redactUserFacingErrorDetails, userFacingErrorCause } from '@astragit/shared';
 import type { ProjectGitAction, ProjectGitActionResponse, ProjectGitRepositorySnapshot } from '../../../api/apiClient.js';
+import type { BusyState } from './gitWorkbenchTypes.js';
+
+export function gitOperationBusyState(repositoryId: string, action: ProjectGitAction): NonNullable<BusyState> {
+  const targetBranch = action.type === 'push' ? action.targetBranch?.trim() : undefined;
+  const pushDestination = action.type === 'push' && action.remote && targetBranch ? `${action.remote}/${targetBranch}` : undefined;
+  return { repositoryId, action: action.type, pushDestination };
+}
 
 export function gitIntegrationLabel(kind: ProjectGitRepositorySnapshot['integrationState'], zh: boolean): string {
   const labels = { merge: ['合并', 'Merge'], rebase: ['变基', 'Rebase'], cherry_pick: ['拣选提交', 'Cherry-pick'], revert: ['反向提交', 'Revert'], am: ['邮件补丁导入', 'Mailbox import'] } as const;
