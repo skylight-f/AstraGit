@@ -36,7 +36,7 @@ export function GitFileStatusIcon(props: { category: FileStatusCategory; zh: boo
       <title>{label}</title>
       <rect className="git-file-status-background" x="1" y="1" width="18" height="18" rx="4" />
       <g className="git-file-status-symbol" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        {props.category === 'added' ? <path d="M10 5.5v9M5.5 10h9" /> : null}
+        {props.category === 'added' || props.category === 'untracked' ? <path d="M10 5.5v9M5.5 10h9" /> : null}
         {props.category === 'deleted' ? <path d="M5.5 10h9" /> : null}
         {props.category === 'modified' ? (
           <g fill="white" stroke="none">
@@ -44,12 +44,6 @@ export function GitFileStatusIcon(props: { category: FileStatusCategory; zh: boo
             <circle cx="10" cy="10" r="1.3" />
             <circle cx="14.5" cy="10" r="1.3" />
           </g>
-        ) : null}
-        {props.category === 'untracked' ? (
-          <>
-            <path d="M7 7a3 3 0 0 1 6 0c0 2-3 2-3 4" />
-            <circle cx="10" cy="14.5" r="1" fill="white" stroke="none" />
-          </>
         ) : null}
         {props.category === 'conflict' ? (
           <>
