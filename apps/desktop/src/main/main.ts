@@ -22,6 +22,7 @@ import { execFile } from './releaseVerification.js';
 import { startSystemProxyBridge, type SystemProxyBridge } from './systemProxyBridge.js';
 import { installSystemProxyEnvironment, type InstalledSystemProxyEnvironment } from './systemProxyEnvironment.js';
 import { desktopMenuTemplate } from './desktopMenu.js';
+import { mainWindowMinimumSize, readMainWindowState, saveMainWindowState } from './mainWindowState.js';
 
 // Electron 的 ESM 命名空间会枚举全部懒加载 API；只读取实际使用项，避免初始化未使用的 safeStorage。
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell } = createRequire(import.meta.url)('electron') as typeof import('electron');
@@ -67,6 +68,7 @@ if (isWindows) app.setAppUserModelId('com.astragit.desktop');
 mkdirSync(dataDirectory, { recursive: true });
 app.setPath('userData', dataDirectory);
 app.setPath('sessionData', dataDirectory);
+const mainWindowStatePath = join(dataDirectory, 'main-window-state.json');
 // One Main/server owns each data directory, including after window close.
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.exit(0);
@@ -260,11 +262,13 @@ async function createWindow(): Promise<void> {
 async function loadMainWindow(): Promise<void> {
   const config = await ensureServer();
   if (shuttingDown) return;
+  const savedWindow = readMainWindowState(mainWindowStatePath, bounds => screen.getDisplayMatching(bounds));
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 860,
-    minWidth: 960,
-    minHeight: 640,
+    ...(savedWindow?.bounds ?? { width: 1280, height: 860 }),
+    minWidth: mainWindowMinimumSize.width,
+    minHeight: mainWindowMinimumSize.height,
+    ...(savedWindow?.mode === 'maximized' ? { show: false } : {}),
+    ...(savedWindow?.mode === 'fullscreen' ? { fullscreen: true } : {}),
     title: 'AstraGit',
     icon: applicationIconPath(),
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } } : {}),
@@ -277,6 +281,11 @@ async function loadMainWindow(): Promise<void> {
     },
   });
   const window = mainWindow;
+  if (savedWindow?.mode === 'maximized') {
+    window.maximize();
+    window.show();
+  }
+  window.on('close', () => saveMainWindowState(mainWindowStatePath, window));
   window.once('closed', () => { if (mainWindow === window) mainWindow = null; });
   const platform = process.platform;
   if (platform === 'darwin' || platform === 'win32') {
@@ -528,6 +537,8 @@ app.on('before-quit', (event) => {
   if (!gitServer && !networkInitialization && !shuttingDown) return;
   event.preventDefault();
   if (shuttingDown) return;
+  // Service shutdown uses app.exit(), which skips the BrowserWindow close event.
+  if (mainWindow && !mainWindow.isDestroyed()) saveMainWindowState(mainWindowStatePath, mainWindow);
   shuttingDown = true;
   automaticUpdates?.stop();
   // Quit was already interrupted for asynchronous cleanup. Exit after the
