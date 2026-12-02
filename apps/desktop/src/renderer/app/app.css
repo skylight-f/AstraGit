@@ -117,7 +117,7 @@ body {
 .gitapp-code-review > header { display: flex; align-items: center; gap: 8px; flex: 0 0 44px; padding: 0 12px; }
 .gitapp-code-review > header > button { margin-left: auto; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; color: var(--base-shell-muted); cursor: pointer; }
 .gitapp-code-review button:focus-visible, .gitapp-titlebar-actions > button:focus-visible { outline: 2px solid var(--base-shell-focus); outline-offset: 1px; }
-.gitapp-review-scroll { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.gitapp-review-scroll { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .gitapp-review-controls { flex: none; padding: 12px; }
 .gitapp-review-result { flex: 1 0 auto; overflow-wrap: anywhere; }
 .gitapp-review-result:empty { display: none; }
@@ -162,7 +162,7 @@ body {
 .gitapp-global-search > input::placeholder { color: var(--base-shell-muted); opacity: 1; }
 .gitapp-global-search > kbd { flex-shrink: 0; padding: 1px 4px; border: 1px solid var(--base-shell-line); border-radius: 4px; background: var(--base-shell-panel); font: 12px/16px system-ui; white-space: nowrap; }
 .gitapp-search-popover { position: absolute; top: calc(100% + var(--base-space-2)); inset-inline: 0; padding: var(--base-space-1); border-radius: var(--base-popover-radius); background: var(--base-shell-panel); box-shadow: var(--base-shadow-panel-2); font: var(--base-type-size-caption)/var(--base-type-line-caption) var(--base-font-family-ui); user-select: text; }
-.gitapp-search-popover [role='listbox'] { max-height: min(55vh, 460px); overflow: auto; overscroll-behavior: contain; }
+.gitapp-search-popover [role='listbox'] { max-height: min(55vh, 460px); overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .gitapp-search-popover [role='option'] { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; cursor: pointer; }
 .gitapp-search-popover [role='option']:hover { background: var(--base-brand-hover); }
 .gitapp-search-popover [role='option'][aria-selected='true'] { background: var(--base-shell-brand-selected); color: var(--base-shell-brand-ink); }
@@ -291,6 +291,7 @@ body {
   grid-auto-rows: max-content;
   gap: 12px;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 
@@ -1448,6 +1449,7 @@ body {
 .gitapp-folder-scan-results {
   max-block-size: min(332px, 38vh);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   margin: 0;
   padding: 0;
@@ -1487,6 +1489,6 @@ body {
 .repository-setup summary { cursor:pointer; font-size:12px; }
 .repository-setup fieldset > button { justify-self:start; }
 .repository-setup-progress { margin-top:20px; border-top:1px solid var(--base-shell-line); padding-top:16px; font-size:12px; }
-.repository-setup-progress pre { max-height:200px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--base-shell-bg); padding:12px; border-radius:8px; font:12px/1.5 ui-monospace,monospace; }
+.repository-setup-progress pre { max-height:200px; overflow:auto; scrollbar-gutter:stable; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--base-shell-bg); padding:12px; border-radius:8px; font:12px/1.5 ui-monospace,monospace; }
 .repository-setup-progress > div { display:flex; gap:8px; flex-wrap:wrap; }
 @media(max-width: 652px) { .repository-setup-grid { grid-template-columns:1fr; } }

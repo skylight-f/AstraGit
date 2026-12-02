@@ -11,7 +11,7 @@ import { ArrowUpIcon as ArrowUp } from '@phosphor-icons/react/dist/csr/ArrowUp';
 import { BranchSwitcher, MergeBranchDialog, UpdateProjectDialog, NewBranchDialog, RemoteBranchCheckoutDialog, CheckoutRevisionDialog, BranchDirectoryTree, PullDialog, PushDialog } from '../repository/GitRepositoryControls.js';
 import { MotionPresence } from '../../../ui/MotionPresence.js';
 import { GitContextMenu, GitMenuActionDialog } from '../components/GitContextMenu.js';
-import { GitPaneSeparator } from '../components/GitPaneSeparator.js';
+import { GitPaneSeparator, GitSidebarSeparator } from '../components/GitPaneSeparator.js';
 import { stagedCommitUnits } from '../changes/sourceGitState.js';
 import { ProjectSourceChanges } from '../changes/ProjectSourceChanges.js';
 import { type ReactNode } from 'react';
@@ -20,6 +20,7 @@ import { ArchiveIcon as Archive } from '@phosphor-icons/react/dist/csr/Archive';
 import { ArrowsClockwiseIcon as ArrowsClockwise } from '@phosphor-icons/react/dist/csr/ArrowsClockwise';
 import { CheckCircleIcon as CheckCircle } from '@phosphor-icons/react/dist/csr/CheckCircle';
 import { FolderIcon as Folder } from '@phosphor-icons/react/dist/csr/Folder';
+import { GearSixIcon as GearSix } from '@phosphor-icons/react/dist/csr/GearSix';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/csr/GitBranch';
 import { TagIcon as Tag } from '@phosphor-icons/react/dist/csr/Tag';
 import { SearchInput, Select } from '../../../ui/FormControls.js';
@@ -49,6 +50,7 @@ import { LocalChangesSurface } from '../changes/LocalChangesSurface.js';
 import { StashDialog } from '../stash/StashDialog.js';
 import { StashSurface } from '../stash/StashSurface.js';
 import { RepositoryNavigationTree } from '../repository/RepositoryNavigationTree.js';
+import { submoduleRelativePath, type SubmoduleRegistration } from '../repository/submoduleNavigation.js';
 import { SubtreeManagementDialog } from '../repository/SubtreeManagementDialog.js';
 import { CommitDialog } from '../commits/CommitDialog.js';
 import { GitOperationConsole, operationActionLabels } from './GitOperationConsole.js';
@@ -243,6 +245,29 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
     </header>
   );
 
+  const registeredSubmodules = new Map<string, SubmoduleRegistration>();
+  for (const repository of repositories) {
+    for (const module of repository.snapshot.submodules ?? []) {
+      registeredSubmodules.set(submoduleRelativePath(repository.relativePath, module.path), { ...module, repositoryId: repository.id });
+    }
+  }
+  const belongsToSubmoduleTree = (repository: (typeof repositories)[number]) => repository.isSubmodule || registeredSubmodules.has(repository.relativePath);
+  const standaloneRepositories = repositories.filter(repository => !belongsToSubmoduleTree(repository));
+  const submoduleRepositories = repositories.filter(belongsToSubmoduleTree);
+  const submoduleCount = new Set([...registeredSubmodules.keys(), ...submoduleRepositories.map(repository => repository.relativePath)]).size;
+  const navigationProps = {
+    zh,
+    selectedId: selectedRepository?.id,
+    onOpenMenu: showGitContextMenu,
+    onSelect: (id: string) => {
+      setSubtree(null);
+      setSelectedRepositoryId(id);
+      setSelectedFilePath('');
+      setSelectedCommit(null);
+      if (tab === 'stash') setTab('log');
+    },
+  };
+
   return (
     <section
       className="project-git-workbench"
@@ -390,51 +415,37 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
               </div>
             ) : null}
             <div className="git-history-navigation-scroll">
-              {selectedRepository?.snapshot.submodules?.length ? (
-                <details>
+              {standaloneRepositories.length ? (
+                <details open>
                   <summary className="project-git-reference-section-heading">
-                    <span>{zh ? '子模块管理' : 'Submodule management'}</span>
+                    <span>{zh ? '仓库' : 'Repositories'}</span>
+                    <small>{standaloneRepositories.length}</small>
                   </summary>
-                  <button type="button" disabled={busy !== null} onClick={() => setSubmoduleRequest({ repository: selectedRepository })}>{zh ? '添加或管理子模块…' : 'Add or manage submodules…'}</button>
-                  {selectedRepository.snapshot.submodules.map((module) => (
-                    <button
-                      type="button"
-                      key={module.path}
-                      disabled={busy !== null}
-                      title={zh ? '检出父仓库记录的子模块提交，保留未提交修改；有冲突时 Git 会拒绝更新。' : 'Check out the recorded submodule commit without forcing local changes.'}
-                      onClick={() => void execute(selectedRepository, { type: 'submodule_update', path: module.path }, zh ? '初始化/更新子模块' : 'Initialize/update submodule')}
-                    >
-                      <span>{module.path}</span>
-                      <small>{module.initialized ? (zh ? '更新' : 'Update') : zh ? '初始化' : 'Initialize'}</small>
-                    </button>
-                  ))}
+                  <RepositoryNavigationTree {...navigationProps} repositories={standaloneRepositories} />
                 </details>
               ) : null}
-              {[
-                { title: zh ? '仓库' : 'Repositories', items: repositories.filter((repository) => !repository.isSubmodule) },
-                { title: zh ? '子模块' : 'Submodules', items: repositories.filter((repository) => repository.isSubmodule) },
-              ]
-                .filter((group) => group.items.length > 0)
-                .map((group) => (
-                  <details key={group.title} open>
+              {selectedRepository ? (
+                <div className="project-git-submodule-group">
+                  <details open>
                     <summary className="project-git-reference-section-heading">
-                      <span>{group.title}</span>
-                      <small>{group.items.length}</small>
+                      <span>{zh ? '子模块' : 'Submodules'}</span>
+                      <small>{submoduleCount}</small>
                     </summary>
-                    <RepositoryNavigationTree
-                      repositories={group.items}
-                      zh={zh}
-                      selectedId={selectedRepository?.id}
-                      onSelect={(id) => {
-                        setSubtree(null);
-                        setSelectedRepositoryId(id);
-                        setSelectedFilePath('');
-                        setSelectedCommit(null);
-                        if (tab === 'stash') setTab('log');
-                      }}
-                    />
+                    <RepositoryNavigationTree {...navigationProps} repositories={submoduleRepositories} submodules={registeredSubmodules} />
                   </details>
-                ))}
+                  <Button
+                    className="project-git-submodule-manage"
+                    variant="ghost"
+                    size="compact"
+                    disabled={commandsDisabled}
+                    aria-label={zh ? '添加或管理子模块…' : 'Add or manage submodules…'}
+                    title={zh ? `添加或管理子模块 · ${selectedRepository.name}` : `Add or manage submodules · ${selectedRepository.name}`}
+                    onClick={() => setSubmoduleRequest({ repository: selectedRepository })}
+                  >
+                    <GearSix aria-hidden="true" size={16} />
+                  </Button>
+                </div>
+              ) : null}
             </div>
           </section>
           <GitPaneSeparator name="navigation-repositories" label={zh ? '调整仓库与分支面板高度' : 'Resize repository and branch panels'} axis="y" initial={44} min={20} max={80} />
@@ -544,7 +555,7 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
             </div>
           </section>
         </aside>
-        <GitPaneSeparator name="navigation" trailingMin={240} label={zh ? '调整 Git 导航宽度' : 'Resize Git navigation'} initial={20} min={12} max={40} />
+        <GitSidebarSeparator name="navigation" label={zh ? '调整 Git 导航宽度' : 'Resize Git navigation'} />
         <div className="project-git-browser-content">
           <div className={`git-content-toolbar${tab === 'log' ? ' is-history-toolbar' : ''}`}>
             <strong>{tab === 'changes' || tab === 'ignored' ? (zh ? '文件状态' : 'File Status') : tab === 'log' ? (zh ? '提交历史' : 'Commit history') : tab === 'stash' ? (zh ? '贮藏' : 'Stashes') : zh ? '操作记录' : 'Operation history'}</strong>

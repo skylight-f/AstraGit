@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { alignedDiffRows, replacementHighlight } from '../apps/desktop/src/renderer/features/git/diff/gitDiffRows.ts';
+import { gitDiffFileVersions, gitUnstagedDiffPreview } from '../apps/desktop/src/renderer/features/git/diff/gitDiffFeedback.ts';
+
+test('the unstaged preview lists untracked additions alongside tracked changes and excludes staged versions', () => {
+  const staged = { oldPath: 'original', newPath: 'renamed', changeType: 'renamed', stage: 'staged' };
+  const modified = { oldPath: 'renamed', newPath: 'renamed', changeType: 'modified' };
+  const added = { oldPath: 'original', newPath: 'original', changeType: 'added', stage: 'untracked' };
+  const unstagedDiff = { files: ['renamed'], fileDiffs: [modified] };
+  const preview = gitUnstagedDiffPreview({ unstagedDiff, diff: { fileDiffs: [staged, { ...modified, stage: 'unstaged' }, added] } });
+  assert.deepEqual(preview.files, ['renamed', 'original']);
+  assert.deepEqual(preview.fileDiffs, [modified, added]);
+  assert.equal(gitDiffFileVersions({ ...preview, files: ['original'] }, 'unstaged').file, added);
+});
 
 test('aligned replacements retain original content and authoritative line numbers with unequal block lengths', () => {
   const hunk = { lines: [

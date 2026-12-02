@@ -1,6 +1,6 @@
 .git-archive-dialog { display:flex; flex-direction:column; width:min(640px,calc(100vw - 40px)); max-height:calc(100vh - 64px); min-height:0; }
 .git-archive-dialog>header>span,.git-archive-dialog p,.git-archive-dialog small { color:var(--base-product-muted); }
-.git-archive-dialog>form { display:flex; flex-direction:column; gap:16px; min-height:0; padding:20px; overflow:auto; }
+.git-archive-dialog>form { display:flex; flex-direction:column; gap:16px; min-height:0; padding:20px; overflow:auto; scrollbar-gutter:stable; }
 .git-archive-dialog label { display:grid; gap:8px; }
 .git-archive-dialog input { width:100%; min-width:0; padding:8px 8px; color:inherit; background:var(--base-control-bg); border:1px solid var(--base-control-border); border-radius:8px; font:inherit; }
 .git-archive-dialog p { margin:0; line-height:1.6; font-size:12px; }

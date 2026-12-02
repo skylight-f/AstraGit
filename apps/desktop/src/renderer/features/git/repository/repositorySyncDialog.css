@@ -106,6 +106,7 @@ section.project-git-sync-dialog.project-git-push-layout {
   & .project-git-sync-table-scroll {
     max-block-size: min(220px, 34dvh);
     overflow: auto;
+    scrollbar-gutter: stable;
     scroll-padding-block-start: 32px;
     border: var(--base-border-width) solid var(--base-workspace-divider);
     border-radius: var(--base-card-radius);
@@ -174,16 +175,27 @@ section.project-git-sync-dialog.project-git-push-layout {
     color: var(--base-control-danger-text);
   }
 
-  & .project-git-push-footer-details {
+  & > footer {
     display: grid;
-    flex: 1 1 272px;
-    min-inline-size: 0;
-    gap: var(--base-space-1);
+    grid-template-columns: fit-content(48%) minmax(0, 1fr) max-content;
   }
 
   & .project-git-push-options {
+    grid-column: 1;
+    min-inline-size: 0;
     gap: var(--base-space-1);
     padding: 0;
+  }
+
+  & .project-git-push-progress {
+    grid-column: 2;
+    align-self: stretch;
+    display: grid;
+    align-content: safe center;
+    /* The options and buttons determine the footer height during a push. */
+    contain: size;
+    overflow: auto;
+    scrollbar-gutter: stable;
   }
 
   & .project-git-push-options input {
@@ -191,8 +203,8 @@ section.project-git-sync-dialog.project-git-push-layout {
   }
 
   & .project-git-push-actions {
+    grid-column: 3;
     display: flex;
-    margin-inline-start: auto;
     gap: var(--base-space-2);
   }
 

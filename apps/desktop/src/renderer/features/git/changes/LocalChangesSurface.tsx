@@ -11,7 +11,7 @@ import { commitPushTarget, type CommitPushTarget } from '../commits/commitThenPu
 import { GitCommitAiControls } from '../commits/GitCommitAiControls.js';
 import { GitCommitOptionsMenu } from '../commits/GitCommitOptionsMenu.js';
 import type { GitCommitModelState } from '../../models/useGitCommitModels.js';
-import { GitPaneSeparator } from '../components/GitPaneSeparator.js';
+import { GitPaneSeparator, GitSidebarSeparator } from '../components/GitPaneSeparator.js';
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { CaretRightIcon as CaretRight } from '@phosphor-icons/react/dist/csr/CaretRight';
 import { CheckCircleIcon as CheckCircle } from '@phosphor-icons/react/dist/csr/CheckCircle';
@@ -262,7 +262,7 @@ export function LocalChangesSurface(props: {
           </div>
         )}
       </aside>
-      <GitPaneSeparator name="files" trailingMin={240} label={props.zh ? '调整文件列表宽度' : 'Resize file list'} initial={30} min={15} max={65} />
+      <GitSidebarSeparator name="files" label={props.zh ? '调整文件列表宽度' : 'Resize file list'} />
       <main className="project-git-change-diff">
         {repository && selectedConflict ? (
           <GitConflictEditor client={props.client} projectId={props.projectId} repositoryId={repository.id} filePath={props.selectedFilePath} zh={props.zh} disabled={props.busy !== null} revision={props.previewRevision}

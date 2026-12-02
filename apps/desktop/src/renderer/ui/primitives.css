@@ -354,6 +354,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   max-inline-size: calc(100vw - 16px);
   max-block-size: calc(100vh - 16px);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 /* 菜单危险项共用深浅主题的警示色，悬停、键盘定位和按下保持同一含义。 */
@@ -1186,6 +1187,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   min-block-size: 0;
   gap: var(--base-dialog-content-gap);
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .macos-ai-app .application-error-dialog-content header {
@@ -1210,7 +1212,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 
 .macos-ai-app .application-error-context { min-width:0; font-size:12px; line-height:1.5; }
 .macos-ai-app .application-error-context p { margin:12px 0; }
-.macos-ai-app .application-error-context ul { max-height:180px; overflow:auto; margin:8px 0; padding:8px 8px 8px 24px; border:1px solid var(--base-product-line); border-radius:8px; }
+.macos-ai-app .application-error-context ul { max-height:180px; overflow:auto; scrollbar-gutter:stable; margin:8px 0; padding:8px 8px 8px 24px; border:1px solid var(--base-product-line); border-radius:8px; }
 .macos-ai-app .application-error-context li { padding:4px 0; overflow-wrap:anywhere; }
 .macos-ai-app .application-error-context code { font-size:12px; white-space:pre-wrap; }
 .macos-ai-app .application-error-dialog-details {
@@ -1235,6 +1237,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   max-block-size: 260px;
   margin: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: var(--base-space-3);
   border: 0;
   border-radius: 0;

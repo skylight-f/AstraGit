@@ -34,6 +34,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 12px 16px;
 }
 .git-ignored-select-all, .git-tracking-confirm {
@@ -71,7 +72,7 @@
 .git-ignored-detail dt { color: var(--base-product-muted); }
 .git-ignored-detail dd { margin: 0; white-space: pre-wrap; }
 .git-ignored-detail > div { display: flex; flex-wrap: wrap; gap: 8px; }
-.git-ignored-error { flex-shrink: 0; max-height: 100px; overflow: auto; padding: 8px 16px; }
-.git-stop-tracking-dialog ul, .git-force-ignored-dialog ul { max-height: 220px; overflow: auto; padding-inline-start: 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.git-ignored-error { flex-shrink: 0; max-height: 100px; overflow: auto; scrollbar-gutter: stable; padding: 8px 16px; }
+.git-stop-tracking-dialog ul, .git-force-ignored-dialog ul { max-height: 220px; overflow: auto; scrollbar-gutter: stable; padding-inline-start: 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .git-stop-tracking-dialog .git-tracking-confirm { display: flex; }
 .git-tracking-confirm input, .git-ignored-row input, .git-ignored-select-all input { flex-shrink: 0; accent-color: var(--base-control-accent); }

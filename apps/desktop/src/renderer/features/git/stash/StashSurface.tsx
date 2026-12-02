@@ -1,6 +1,6 @@
 import type { ExecutionOutcome } from '../workbench/gitWorkbenchTypes.js';
 import type { BusyState } from '../workbench/gitWorkbenchTypes.js';
-import { GitPaneSeparator } from '../components/GitPaneSeparator.js';
+import { GitSidebarSeparator } from '../components/GitPaneSeparator.js';
 import { ArchiveIcon as Archive } from '@phosphor-icons/react/dist/csr/Archive';
 import { CircleNotchIcon as CircleNotch } from '@phosphor-icons/react/dist/csr/CircleNotch';
 import type { ProjectGitAction, ProjectGitCommitDetail, ProjectGitRepositoryWorkbenchItem } from '../../../api/apiClient.js';
@@ -71,7 +71,7 @@ export function StashSurface(props: {
             </header>
             <CommitFileDirectoryTree zh={props.zh} files={props.detail.files} fileDiffs={props.detail.diff.fileDiffs} selectedPath={props.selectedFilePath} onSelect={props.onSelectFile} onOpen={(path) => props.onOpenDiff(repository, path, { commitHash: stash.ref })} />
           </aside>
-          <GitPaneSeparator name="stash-files" trailingMin={240} label={props.zh ? '调整贮藏文件列表宽度' : 'Resize stash file list'} initial={28} min={16} max={55} />
+          <GitSidebarSeparator name="stash-files" label={props.zh ? '调整贮藏文件列表宽度' : 'Resize stash file list'} />
           <SideBySideDiff
             previewRequest={props.selectedFilePath ? { kind: 'project-git', projectId: props.projectId, repositoryId: props.repository.id, path: props.selectedFilePath, commitHash: props.stash.ref } : undefined}
             diff={selectedDiff || props.detail.diff.unavailableReason ? { ...props.detail.diff, files: props.selectedFilePath ? [props.selectedFilePath] : props.detail.diff.files, fileDiffs: selectedDiff ? [selectedDiff] : [] } : null}

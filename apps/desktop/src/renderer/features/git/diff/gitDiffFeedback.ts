@@ -1,7 +1,19 @@
-import type { GitDiffSummary, GitFileDiff } from '../../../api/apiClient.js';
+import type { GitDiffSummary, GitFileDiff, ProjectGitRepositorySnapshot } from '../../../api/apiClient.js';
+
+export type GitDiffPreview = Pick<GitDiffSummary, 'files' | 'fileDiffs' | 'unavailableReason' | 'readError' | 'comparisonParent'>;
+
+export function gitUnstagedDiffPreview(snapshot: Pick<ProjectGitRepositorySnapshot, 'unstagedDiff' | 'diff'>): GitDiffPreview {
+  // Git's unstaged patch covers tracked paths. The workbench reads untracked files separately.
+  const untracked = snapshot.diff.fileDiffs.filter(file => file.stage === 'untracked');
+  if (!untracked.length) return snapshot.unstagedDiff;
+  return {
+    files: [...snapshot.unstagedDiff.files, ...untracked.map(file => file.newPath)],
+    fileDiffs: [...snapshot.unstagedDiff.fileDiffs, ...untracked],
+  };
+}
 
 /** Prefer the selected target path; a rename source is only a fallback alias. */
-export function gitDiffFileVersions(diff: GitDiffSummary | null, preferredStage: NonNullable<GitFileDiff['stage']>) {
+export function gitDiffFileVersions(diff: GitDiffPreview | null, preferredStage: NonNullable<GitFileDiff['stage']>) {
   const path = diff?.files[0] || diff?.fileDiffs[0]?.newPath || diff?.fileDiffs[0]?.oldPath || '';
   const targets = diff?.fileDiffs.filter(file => (file.newPath || file.oldPath) === path) ?? [];
   const versions = targets.length ? targets : diff?.fileDiffs.filter(file => file.oldPath === path) ?? [];

@@ -25,7 +25,6 @@ export function GitBranchDeletionPicker(props: {
     return buildBranchTree(branches.filter(branch => branch.toLocaleLowerCase().includes(filter)));
   }, [props.branches, props.selected, query, selectedOnly]);
   const roots = [...tree.children.values()];
-  const ungrouped = roots.filter(node => !node.children.size);
   useLayoutEffect(() => {
     if (props.initialBranch) list.current?.querySelector('.git-branch-choice input:checked')?.scrollIntoView({ block: 'nearest' });
   }, [props.initialBranch]);
@@ -37,7 +36,7 @@ export function GitBranchDeletionPicker(props: {
     return <details className="git-branch-choice-group" key={path} open>
       <summary>
         <CaretRightIcon size={12} aria-hidden="true" />
-        <input type="checkbox" aria-label={props.zh ? `选择分组 ${path || name}` : `Select group ${path || name}`}
+        <input type="checkbox" aria-label={props.zh ? `选择分组 ${path}` : `Select group ${path}`}
           disabled={props.locked || !eligible.length} checked={eligible.length > 0 && checked === eligible.length}
           ref={input => { if (input) input.indeterminate = checked > 0 && checked < eligible.length; }}
           onChange={event => props.onSelect(eligible, event.currentTarget.checked)} />
@@ -71,8 +70,7 @@ export function GitBranchDeletionPicker(props: {
       </button>
     </div>
     <div ref={list} className="git-branch-delete-list">
-      {roots.filter(node => node.children.size).map(renderBranch)}
-      {ungrouped.length > 0 && group(props.zh ? '无前缀' : 'No prefix', '', ungrouped)}
+      {roots.map(renderBranch)}
       {!roots.length && <p className="git-branch-picker-empty">{props.zh ? '没有匹配的分支' : 'No matching branches'}</p>}
     </div>
   </div>;

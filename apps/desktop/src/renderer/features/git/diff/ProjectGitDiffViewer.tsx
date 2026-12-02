@@ -4,11 +4,11 @@ import { ColumnsIcon as Columns } from '@phosphor-icons/react/dist/csr/Columns';
 import { FileIcon as File } from '@phosphor-icons/react/dist/csr/File';
 import { RowsIcon as Rows } from '@phosphor-icons/react/dist/csr/Rows';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
-import type { DashboardClient, GitDiffHunk, GitDiffSummary, GitFileDiff } from '../../../api/apiClient.js';
+import type { DashboardClient, GitDiffHunk, GitFileDiff } from '../../../api/apiClient.js';
 import { alignedDiffRows, type DiffCell } from './gitDiffRows.js';
 import { useApplicationErrorDialog, VisibleApplicationError } from '../../../ui/ApplicationErrorDialog.js';
 import { GitPaneSeparator } from '../components/GitPaneSeparator.js';
-import { gitDiffFileVersions, gitDiffUnavailableMessage } from './gitDiffFeedback.js';
+import { gitDiffFileVersions, gitDiffUnavailableMessage, gitUnstagedDiffPreview, type GitDiffPreview } from './gitDiffFeedback.js';
 
 import '../../../styles/styles.css';
 import '../../../ui/primitives.css';
@@ -17,6 +17,7 @@ import './gitTextDiff.css';
 import { Select } from '../../../ui/FormControls.js';
 
 type DiffViewMode = 'side-by-side' | 'unified';
+type DiffLayout = DiffViewMode | 'added' | 'deleted';
 
 interface SideBySideDiffProps {
   emptyMessage?: string;
@@ -24,7 +25,7 @@ interface SideBySideDiffProps {
   lineControls?: GitDiffLineControls;
   previewRequest?: unknown;
   revision?: string | number;
-  diff: GitDiffSummary | null;
+  diff: GitDiffPreview | null;
   zh: boolean;
   title?: string;
   fill?: boolean;
@@ -46,7 +47,7 @@ export interface GitDiffLineControls {
 }
 
 export function ProjectGitDiffWindow(props: {
-  client: Pick<DashboardClient, 'loadProjectGitWorkbench' | 'loadProjectGitCommit' | 'loadProjectGitComparisonDiff' | 'loadProjectGitRevisionsDiff' | 'loadRepositoryGitExternalTools' | 'previewRepositoryGitExternalTool' | 'executeProjectGitAction' | 'cancelProjectGitAction'>;
+  client: Pick<DashboardClient, 'loadProjectGitWorkbench' | 'loadProjectGitCommit' | 'loadProjectGitComparisonDiff' | 'loadProjectGitRevisionsDiff' | 'loadProjectGitLineDiff' | 'loadRepositoryGitExternalTools' | 'previewRepositoryGitExternalTool' | 'executeProjectGitAction' | 'cancelProjectGitAction'>;
   projectId: string;
   repositoryId: string;
   filePath: string;
@@ -63,7 +64,7 @@ export function ProjectGitDiffWindow(props: {
   const zh = props.language === 'zh-CN';
   const appearance = props.appearance ?? 'system';
   const Surface = props.embeddedTitle ? 'section' : 'main';
-  const [diff, setDiff] = useState<GitDiffSummary | null>(null);
+  const [diff, setDiff] = useState<GitDiffPreview | null>(null);
   const [title, setTitle] = useState(props.filePath || (zh ? 'Git 差异' : 'Git diff'));
   const [selectedPath, setSelectedPath] = useState(props.filePath);
   const [error, setError] = useState<unknown>(null);
@@ -115,10 +116,15 @@ export function ProjectGitDiffWindow(props: {
         })
       : props.comparisonRef
         ? props.client.loadProjectGitComparisonDiff(props.projectId, props.repositoryId, props.comparisonRef, props.comparisonMode ?? 'current').then(summary => ({ diff: summary, title: `${props.comparisonRef} · ${zh ? '分支差异' : 'Branch diff'}` }))
-        : props.client.loadProjectGitWorkbench(props.projectId).then((workbench) => {
+        : props.client.loadProjectGitWorkbench(props.projectId).then(async (workbench) => {
             const repository = workbench.repositories.find((candidate) => candidate.id === props.repositoryId);
             if (!repository) throw new Error(zh ? '仓库已不在当前项目中。' : 'The repository is no longer part of this project.');
-            const source = props.stage === 'staged' ? repository.snapshot.stagedDiff : props.stage === 'unstaged' ? repository.snapshot.unstagedDiff : repository.snapshot.diff;
+            const { snapshot } = repository;
+            if (props.stage === 'unstaged' && snapshot.diff.unavailableReason && snapshot.fileStatuses.some(file => file.path === props.filePath && file.indexStatus === '?')) {
+              const preview = await props.client.loadProjectGitLineDiff(props.projectId, repository.id, { path: props.filePath, stage: 'unstaged' }, controller.signal);
+              return { diff: preview.readOnlyReason && !preview.diff.fileDiffs.length ? snapshot.diff : preview.diff, title: repository.name };
+            }
+            const source = props.stage === 'staged' ? snapshot.stagedDiff : props.stage === 'unstaged' ? gitUnstagedDiffPreview(snapshot) : snapshot.diff;
             return { diff: source, title: repository.name };
           });
     void request
@@ -221,12 +227,16 @@ function DiffFileHeading({ title, path }: { title?: string; path?: string }) {
 
 /** 工作台、项目提交及独立窗口共用结构化差异与区块操作。 */
 export function SideBySideDiff(props: SideBySideDiffProps) {
-  const [mode, setMode] = useState<DiffViewMode>('side-by-side');
+  const [preferredMode, setPreferredMode] = useState<DiffViewMode>('side-by-side');
   const [stage, setStage] = useState<NonNullable<GitFileDiff['stage']>>('unstaged');
   const columns = useRef<HTMLDivElement>(null);
   const hunks = useRef<HTMLDivElement>(null);
   const [columnBounds, setColumnBounds] = useState({ min: 15, max: 85 });
   const { file, versions } = gitDiffFileVersions(props.diff, stage);
+  const changeType = file?.changeType;
+  const singleSided = changeType === 'added' || changeType === 'deleted';
+  const layout: DiffLayout = singleSided ? changeType : preferredMode;
+  const sideBySide = layout === 'side-by-side';
   const multipleVersions = versions.length > 1 && versions.every(version => version.stage);
   const stageNames = { staged: props.zh ? '已暂存' : 'Staged', unstaged: props.zh ? '未暂存' : 'Unstaged', untracked: props.zh ? '未跟踪' : 'Untracked' };
   const versionControl = multipleVersions ? <Select
@@ -237,17 +247,17 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
     onChange={value => setStage(value as NonNullable<GitFileDiff['stage']>)}
     options={versions.flatMap(({ stage }) => stage ? [{ value: stage, label: stageNames[stage] }] : [])}
   /> : null;
-  const order = useMemo(() => file?.hunks.flatMap((hunk, hunkIndex) => mode === 'unified'
+  const order = useMemo(() => file?.hunks.flatMap((hunk, hunkIndex) => !sideBySide
     ? hunk.lines.flatMap((line, index) => ['addition', 'deletion'].includes(line.type) ? [`${hunkIndex}:${index}`] : [])
-    : alignedDiffRows(hunk).flatMap(row => [row.left, row.right].flatMap(cell => ['addition', 'deletion'].includes(cell.kind) && cell.lineIndex !== undefined ? [`${hunkIndex}:${cell.lineIndex}`] : []))) ?? [], [file, mode]);
+    : alignedDiffRows(hunk).flatMap(row => [row.left, row.right].flatMap(cell => ['addition', 'deletion'].includes(cell.kind) && cell.lineIndex !== undefined ? [`${hunkIndex}:${cell.lineIndex}`] : []))) ?? [], [file, sideBySide]);
   useLayoutEffect(() => {
-    const layout = columns.current;
+    const container = columns.current;
     const content = hunks.current;
-    if (!layout || !content) return;
+    if (!sideBySide || !container || !content) return;
     // 给滚动条单独留出宽度，让表头、所有区块和唯一的分隔条使用相同的列尺寸。
     const measure = () => {
-      layout.style.setProperty('--base-git-diff-scrollbar', `${mode === 'side-by-side' ? Math.max(0, content.offsetWidth - content.clientWidth) : 0}px`);
-      const width = layout.getBoundingClientRect().width;
+      container.style.setProperty('--base-git-diff-scrollbar', `${Math.max(0, content.offsetWidth - content.clientWidth)}px`);
+      const width = container.getBoundingClientRect().width;
       if (width <= 0) return;
       const sideMinimum = Math.min(120, Math.max(0, (width - 6) / 2));
       const next = { min: Math.max(15, sideMinimum / width * 100), max: Math.min(85, (width - sideMinimum - 6) / width * 100) };
@@ -256,9 +266,12 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
     const observer = new ResizeObserver(measure);
     observer.observe(content);
     measure();
-    return () => observer.disconnect();
-  }, [file, mode]);
-  const filePath = file?.newPath || file?.oldPath;
+    return () => {
+      observer.disconnect();
+      container.style.removeProperty('--base-git-diff-scrollbar');
+    };
+  }, [file, sideBySide]);
+  const filePath = file?.changeType === 'deleted' ? file.oldPath || file.newPath : file?.newPath || file?.oldPath;
   const heading = <DiffFileHeading title={props.title ?? (filePath ? undefined : props.zh ? '文件差异' : 'File diff')} path={filePath} />;
   if (props.diff?.unavailableReason) return <section className="project-git-diff-preview is-fill"><header>{heading}</header>{props.toolbar}<p className="project-git-empty-copy" role="status">{gitDiffUnavailableMessage(props.diff.unavailableReason, props.zh)}</p>{props.diff.readError ? <p className="project-git-empty-copy"><VisibleApplicationError error={props.diff.readError} language={props.zh ? 'zh-CN' : 'en'} /></p> : null}</section>;
   if (!file) {
@@ -268,9 +281,7 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
   if (file.hunks.length === 0) {
     return <section className={`project-git-diff-preview${props.fill ? ' is-fill' : ''}`}><header>{heading}{versionControl}</header>{props.toolbar}<p className="project-git-empty-copy">{props.emptyMessage ?? fileDiffEmptyMessage(file, props.zh)}</p></section>;
   }
-  const emptyFileLabel = props.zh ? '空文件' : 'Empty file';
-  const oldPath = file.changeType === 'added' ? emptyFileLabel : file.oldPath;
-  const newPath = file.changeType === 'deleted' ? emptyFileLabel : file.newPath;
+  const { oldPath, newPath } = file;
   return (
     <section className={`project-git-diff-preview${props.fill ? ' is-fill' : ''}`} aria-label={props.zh ? '文件差异' : 'File diff'}>
       <header>
@@ -278,32 +289,34 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
         <span className="project-git-diff-stat">+{file.addedLines}</span>
         <em className="project-git-diff-stat">−{file.deletedLines}</em>
         {versionControl}
-        <span className="project-git-diff-mode" aria-label={props.zh ? '差异布局' : 'Diff layout'}>
-          <button type="button" className={mode === 'side-by-side' ? 'is-active' : ''} aria-pressed={mode === 'side-by-side'} onClick={() => setMode('side-by-side')} title={props.zh ? '左右两栏' : 'Side-by-side'}>
-            <Columns aria-hidden="true" />
-          </button>
-          <button type="button" className={mode === 'unified' ? 'is-active' : ''} aria-pressed={mode === 'unified'} onClick={() => setMode('unified')} title={props.zh ? '统一视图' : 'Unified'}>
-            <Rows aria-hidden="true" />
-          </button>
-        </span>
+        {!singleSided && (
+          <span className="project-git-diff-mode" aria-label={props.zh ? '差异布局' : 'Diff layout'}>
+            <button type="button" className={sideBySide ? 'is-active' : ''} aria-pressed={sideBySide} onClick={() => setPreferredMode('side-by-side')} title={props.zh ? '左右两栏' : 'Side-by-side'}>
+              <Columns aria-hidden="true" />
+            </button>
+            <button type="button" className={layout === 'unified' ? 'is-active' : ''} aria-pressed={layout === 'unified'} onClick={() => setPreferredMode('unified')} title={props.zh ? '统一视图' : 'Unified'}>
+              <Rows aria-hidden="true" />
+            </button>
+          </span>
+        )}
       </header>
       {props.diff?.comparisonParent ? <p className="project-git-diff-parent">{props.zh ? '合并提交 · 相对父提交' : 'Merge commit · Compared with parent'} <code title={props.diff.comparisonParent}>{props.diff.comparisonParent.slice(0, 8)}</code></p> : null}
       {props.toolbar}
       <div ref={columns} className="project-git-diff-side-by-side">
-        {mode === 'side-by-side' ? (
+        {sideBySide ? (
           <div className="project-git-diff-side-head">
             <div><strong>{props.zh ? '变更前' : 'Before'}</strong>{oldPath !== newPath ? <code title={oldPath}>{oldPath}</code> : null}</div>
             <div><strong>{props.zh ? '变更后' : 'After'}</strong>{oldPath !== newPath ? <code title={newPath}>{newPath}</code> : null}</div>
           </div>
         ) : null}
-        <div ref={hunks} className="project-git-diff-hunks" aria-label={props.zh ? '差异区块' : 'Diff hunks'}>
+        <div key={`${file.stage ?? ''}:${filePath}`} ref={hunks} className="project-git-diff-hunks" role="region" tabIndex={0} aria-label={props.zh ? '差异区块' : 'Diff hunks'}>
           {file.hunks.map((hunk, index) => (
             <TextHunkSection
               key={`${hunk.header}:${index}`}
               file={file}
               hunk={hunk}
               index={index}
-              unified={mode === 'unified'}
+              layout={layout}
               zh={props.zh}
               actionsDisabled={multipleVersions || props.hunkActionsDisabled === true}
               onAction={props.partitionHunks && !multipleVersions ? props.onHunkAction : undefined}
@@ -315,7 +328,7 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
             />
           ))}
         </div>
-        {mode === 'side-by-side' ? <GitPaneSeparator name="diff-columns" label={props.zh ? '调整变更前后差异列宽度' : 'Resize before and after diff columns'} initial={50} min={columnBounds.min} max={columnBounds.max} /> : null}
+        {sideBySide ? <GitPaneSeparator name="diff-columns" label={props.zh ? '调整变更前后差异列宽度' : 'Resize before and after diff columns'} initial={50} min={columnBounds.min} max={columnBounds.max} /> : null}
       </div>
     </section>
   );
@@ -325,7 +338,7 @@ function TextHunkSection(props: {
   file: GitFileDiff;
   hunk: GitDiffHunk;
   index: number;
-  unified: boolean;
+  layout: DiffLayout;
   zh: boolean;
   actionsDisabled: boolean;
   onAction?: (file: GitFileDiff, hunk: GitDiffHunk, index: number) => void;
@@ -335,9 +348,6 @@ function TextHunkSection(props: {
   lineControls?: GitDiffLineControls;
   order: string[];
 }) {
-  const oldRange = formatHunkRange(props.hunk.oldStart, props.hunk.oldLines, props.zh);
-  const newRange = formatHunkRange(props.hunk.newStart, props.hunk.newLines, props.zh);
-  const range = props.zh ? `原始行 ${oldRange} → 新行 ${newRange}` : `Old ${oldRange} → new ${newRange}`;
   return (
     <section className="project-git-diff-hunk" aria-label={`${props.zh ? '区块' : 'Hunk'} ${props.index + 1}`}>
       <header className="project-git-diff-hunk-header">
@@ -345,7 +355,7 @@ function TextHunkSection(props: {
           <strong>
             {props.zh ? '区块' : 'Hunk'} {props.index + 1}
           </strong>
-          <small title={props.hunk.header}>{range}</small>
+          <small title={props.hunk.header}>{hunkRangeLabel(props.hunk, props.layout, props.zh)}</small>
         </span>
         {props.onAction || props.onDiscard ? (
           <span className="project-git-diff-hunk-commands">
@@ -362,45 +372,44 @@ function TextHunkSection(props: {
           </span>
         ) : null}
       </header>
-      <TextHunkDiff hunk={props.hunk} unified={props.unified} zh={props.zh} lineControls={props.lineControls} hunkIndex={props.index} order={props.order} />
+      <TextHunkDiff hunk={props.hunk} layout={props.layout} zh={props.zh} lineControls={props.lineControls} hunkIndex={props.index} order={props.order} />
     </section>
   );
 }
 
-function TextHunkDiff(props: { hunk: GitDiffHunk; unified: boolean; zh: boolean; lineControls?: GitDiffLineControls; hunkIndex: number; order: string[] }) {
-  const rows = useMemo(() => alignedDiffRows(props.hunk), [props.hunk]);
+function TextHunkDiff(props: { hunk: GitDiffHunk; layout: DiffLayout; zh: boolean; lineControls?: GitDiffLineControls; hunkIndex: number; order: string[] }) {
+  const compareVersions = props.layout === 'side-by-side' || props.layout === 'unified';
+  const rows = useMemo(() => compareVersions ? alignedDiffRows(props.hunk) : [], [props.hunk, compareVersions]);
+  const paneLabels = {
+    added: props.zh ? '新增文件内容' : 'Added file contents',
+    deleted: props.zh ? '删除前的文件内容' : 'Deleted file contents',
+    unified: props.zh ? '统一差异' : 'Unified diff',
+  };
   const highlightedLines = useMemo(() => ({
     left: new Map(rows.flatMap((row) => row.left.number !== null && row.left.highlight ? [[row.left.number, row.left.highlight] as const] : [])),
     right: new Map(rows.flatMap((row) => row.right.number !== null && row.right.highlight ? [[row.right.number, row.right.highlight] as const] : [])),
   }), [rows]);
-  const left = useRef<HTMLDivElement>(null);
-  const right = useRef<HTMLDivElement>(null);
   return (
-    <div className={`project-git-diff-hunk-body astragit-text-diff${props.unified ? ' is-unified' : ''}`}>
-      {props.unified ? (
-        <div className="astragit-diff-pane" role="region" tabIndex={0} aria-label={props.zh ? '统一差异' : 'Unified diff'}>
+    <div className={`project-git-diff-hunk-body astragit-text-diff is-${props.layout}`}>
+      {props.layout !== 'side-by-side' ? (
+        <div className="astragit-diff-pane" role="region" tabIndex={0} aria-label={paneLabels[props.layout]}>
           <div className="astragit-diff-lines">
             {props.hunk.lines.map((line, index) => {
-              const cell: DiffCell = { lineIndex: index, content: line.content, number: line.oldLineNumber, kind: line.type };
+              const cell: DiffCell = { lineIndex: index, content: line.content, number: props.layout === 'added' ? line.newLineNumber : line.oldLineNumber, kind: line.type };
               cell.highlight = line.type === 'deletion' && line.oldLineNumber !== null
                 ? highlightedLines.left.get(line.oldLineNumber)
                 : line.type === 'addition' && line.newLineNumber !== null ? highlightedLines.right.get(line.newLineNumber) : undefined;
-              return <TextDiffLine key={index} cell={cell} unified newNumber={line.newLineNumber} controls={props.lineControls} hunkIndex={props.hunkIndex} order={props.order} zh={props.zh} />;
+              return <TextDiffLine key={index} cell={cell} unified={props.layout === 'unified'} newNumber={line.newLineNumber} controls={props.lineControls} hunkIndex={props.hunkIndex} order={props.order} zh={props.zh} />;
             })}
           </div>
         </div>
       ) : (['left', 'right'] as const).map((side) => (
         <div
           key={side}
-          ref={side === 'left' ? left : right}
           className={`astragit-diff-pane is-${side}`}
           role="region"
           tabIndex={0}
           aria-label={side === 'left' ? (props.zh ? '变更前' : 'Before changes') : (props.zh ? '变更后' : 'After changes')}
-          onScroll={(event) => {
-            const other = side === 'left' ? right.current : left.current;
-            if (other && other.scrollTop !== event.currentTarget.scrollTop) other.scrollTop = event.currentTarget.scrollTop;
-          }}
         >
           <div className="astragit-diff-lines">
             {rows.map((row, index) => <TextDiffLine key={index} cell={row[side]}
@@ -452,6 +461,14 @@ function TextDiffLine(props: { cell: DiffCell; pairedLineIndex?: number; unified
       <code>{cell.highlight ? <>{cell.highlight.before}<mark>{cell.highlight.changed}</mark>{cell.highlight.after}</> : cell.content}</code>
     </div>
   );
+}
+
+function hunkRangeLabel(hunk: GitDiffHunk, layout: DiffLayout, zh: boolean): string {
+  const oldRange = formatHunkRange(hunk.oldStart, hunk.oldLines, zh);
+  const newRange = formatHunkRange(hunk.newStart, hunk.newLines, zh);
+  if (layout === 'added') return zh ? `新增行 ${newRange}` : `Added lines ${newRange}`;
+  if (layout === 'deleted') return zh ? `删除行 ${oldRange}` : `Deleted lines ${oldRange}`;
+  return zh ? `原始行 ${oldRange} → 新行 ${newRange}` : `Old ${oldRange} → new ${newRange}`;
 }
 
 function formatHunkRange(start: number, lines: number, zh: boolean): string {

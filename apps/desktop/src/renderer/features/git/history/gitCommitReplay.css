@@ -3,7 +3,7 @@
 .git-commit-replay-dialog>header { border-bottom:1px solid var(--base-product-line); }
 .git-commit-replay-dialog>header>strong { flex:1; }
 .git-commit-replay-dialog>footer { border-top:1px solid var(--base-product-line); justify-content:flex-end; flex-wrap:wrap; }
-.git-commit-replay-body { display:grid; gap:16px; min-height:0; overflow:auto; padding:20px; }
+.git-commit-replay-body { display:grid; gap:16px; min-height:0; overflow:auto; scrollbar-gutter:stable; padding:20px; }
 .git-commit-replay-body p { margin:0; color:var(--base-product-muted); font-size:12px; line-height:1.6; }
 .git-commit-replay-body label { display:grid; gap:8px; }
 .git-commit-replay-body label.git-commit-replay-checkbox { display:flex; align-items:center; gap:8px; }

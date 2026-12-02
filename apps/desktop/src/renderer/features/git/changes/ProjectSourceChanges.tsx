@@ -23,7 +23,7 @@ import { SourceCommitReview, type SourceReviewDraft } from './SourceCommitReview
 import { CommitOptionToggle, GitCommitOptionsMenu } from '../commits/GitCommitOptionsMenu.js';
 import { SourceRepositoryControls } from './SourceRepositoryControls.js';
 import { GitOperationStopButton } from '../components/GitOperationProgress.js';
-import { GitPaneSeparator, workspacePaneReferenceWidth } from '../components/GitPaneSeparator.js';
+import { GitPaneSeparator, GitSidebarSeparator } from '../components/GitPaneSeparator.js';
 import type { BusyState, ExecutionOutcome } from '../workbench/gitWorkbenchTypes.js';
 import { reportApplicationError, VisibleApplicationError } from '../../../ui/ApplicationErrorDialog.js';
 import { gitConflictMessage, gitFailureText, gitFailureTitle, gitOperationBusyState, gitPostActionRefreshError } from '../workbench/gitOperationFeedback.js';
@@ -84,9 +84,7 @@ export function ProjectSourceChanges(props: {
   const commitLayout = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLElement>(null);
   const [paneBounds, setPaneBounds] = useState({ min: 10, max: 88 });
-  const shell = useRef<HTMLElement>(null);
   const detail = useRef<HTMLElement>(null);
-  const [sidebarBounds, setSidebarBounds] = useState({ min: 20, max: 65 });
   const [resultsBounds, setResultsBounds] = useState({ min: 25, max: 85 });
   const [stashPreview, setStashPreview] = useState<{ repositoryId: string; ref: string; hash: string } | null>(null);
   const [stashMenu, setStashMenu] = useState<{ repositoryId: string; stash: StashEntry; x: number; y: number } | null>(null);
@@ -159,16 +157,9 @@ export function ProjectSourceChanges(props: {
     ? `${summary ? label('生成批次摘要，并补齐各仓库的空白提交说明', 'Generate a batch summary and fill empty repository messages') : label('根据当前仓库已暂存内容生成说明', 'Generate from staged changes in this repository')} · ${modelName ?? model}`
     : label('请先暂存要提交的改动', 'Stage changes to commit first');
   useLayoutEffect(() => {
-    const root = shell.current;
     const right = detail.current;
-    if (!root || !right) return;
+    if (!right) return;
     const measure = () => {
-      const width = workspacePaneReferenceWidth(root);
-      if (width > 0) {
-        const min = Math.min(45, 270 / width * 100);
-        const max = Math.max(min, Math.min(70, (width - 280 - 6) / width * 100));
-        setSidebarBounds(current => Math.abs(current.min - min) < 0.1 && Math.abs(current.max - max) < 0.1 ? current : { min, max });
-      }
       const height = right.getBoundingClientRect().height;
       if (height > 0) {
         const min = Math.min(45, 150 / height * 100);
@@ -177,7 +168,6 @@ export function ProjectSourceChanges(props: {
       }
     };
     const observer = new ResizeObserver(measure);
-    observer.observe(root);
     observer.observe(right);
     measure();
     return () => observer.disconnect();
@@ -456,7 +446,7 @@ export function ProjectSourceChanges(props: {
     update({ focus: { repositoryId, path } });
   };
   const statuses = zh ? { queued: '等待提交', committing: '提交中', committed: '已提交', commit_failed: '提交失败', blocked: '未提交', pushing: '推送中', done: '已推送', push_failed: '推送失败', push_blocked: '待推送', unknown: '请核对结果' } : { queued: 'Queued', committing: 'Committing', committed: 'Committed', commit_failed: 'Commit failed', blocked: 'Blocked', pushing: 'Pushing', done: 'Pushed', push_failed: 'Push failed', push_blocked: 'Push pending', unknown: 'Check outcome' };
-  return <main ref={shell} className="source-git-shell">
+  return <main className="source-git-shell">
     <aside className="source-git-sidebar">
       <header className="source-git-heading">
         <strong>{label('更改', 'Changes')} <small>{changeCount}</small></strong>
@@ -575,7 +565,7 @@ export function ProjectSourceChanges(props: {
       </div>}
       {error ? <p className="source-git-error" role="alert"><VisibleApplicationError error={error} language={zh ? 'zh-CN' : 'en'} /></p> : null}
     </aside>
-    <GitPaneSeparator name="source-sidebar" trailingMin={280} label={label('调整项目更改列表宽度', 'Resize project changes sidebar')} initial={32} min={sidebarBounds.min} max={sidebarBounds.max} />
+    <GitSidebarSeparator name="source-sidebar" label={label('调整项目更改列表宽度', 'Resize project changes sidebar')} />
     <section ref={detail} className={`source-git-detail${state.lastResults.length ? ' has-results' : ''}`}>
       <div className="source-git-diff" hidden={tab !== 'commit'}>
         {focusedConflict && focusedId && focusedPath ? <GitConflictEditor client={client} projectId={project.id} repositoryId={focusedId} filePath={focusedPath} zh={zh} disabled={locked} onSaved={result => conflictSaved(focusedId, focusedPath, result)} /> : focusedPath && (diffTarget !== currentDiffTarget || (diffLoading && !diff)) ? <p className="source-git-empty">{label('正在读取实际提交差异…', 'Loading selected commit diff…')}</p> : diffError && diffTarget === currentDiffTarget ? <p className="source-git-error" role="alert"><VisibleApplicationError error={diffError} language={zh ? 'zh-CN' : 'en'} /></p> : focusedPath && diff && diffTarget === currentDiffTarget ? <SideBySideDiff diff={diff} zh={zh} title={`${focusedRepository?.name ?? ''} / ${focusedPath}`} fill /> : <div className="source-git-empty"><h3>{label('选择文件查看差异', 'Select a file to see its diff')}</h3><p>{label('左侧按仓库分组勾选，查看文件不会改变勾选范围。', 'Select files by repository. Previewing a file preserves your selection.')}</p></div>}

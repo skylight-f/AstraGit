@@ -2,5 +2,5 @@
 export function repositoryColor(id: string): string {
   let hash = 0;
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return ['#547fc0', '#a675b6', '#52988c', '#b68b56', '#7771bb'][hash % 5];
+  return ['#5b9ff0', '#c185d8', '#42b7a0', '#d9a04d', '#9183e5'][hash % 5];
 }

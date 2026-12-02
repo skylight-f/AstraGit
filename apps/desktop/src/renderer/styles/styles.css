@@ -2067,6 +2067,7 @@ a {
   min-block-size: 0;
   min-inline-size: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: var(--base-space-1) var(--base-dialog-padding) var(--base-dialog-padding);
 }
 
@@ -3250,6 +3251,7 @@ a {
 }
 .project-git-branch-popover-scroll {
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 8px;
 }
 .project-git-branch-actions,
@@ -3573,6 +3575,7 @@ a {
 }
 .project-git-commit-scroll {
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .project-git-commit-row {
   align-items: center;
@@ -3774,6 +3777,7 @@ a {
   font-family: var(--base-font-family-mono);
   font-size: 12px;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .project-git-diff-preview > div > span {
   display: grid;
@@ -3894,6 +3898,7 @@ a {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 12px;
 }
 .project-git-stash-surface {
@@ -3953,7 +3958,7 @@ a {
 .project-git-stash-diff-layout {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(160px, var(--base-git-stash-files, 28%)) 8px minmax(0, 1fr);
+  grid-template-columns: var(--base-git-stash-files, 280px) 8px minmax(0, 1fr);
   min-height: 0;
   min-width: 0;
   overflow: hidden;
@@ -3962,6 +3967,7 @@ a {
   border-bottom: 0;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 8px 12px;
 }
 .project-git-stash-diff-layout > .git-separator-stash-files {
@@ -4006,6 +4012,7 @@ a {
   margin: 4px 0 0;
   max-height: 160px;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 8px;
   white-space: pre-wrap;
 }
@@ -4022,6 +4029,7 @@ a {
   position: fixed;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   z-index: 80;
 }
 .project-git-operations-menu button {
@@ -4165,6 +4173,7 @@ a {
   gap: 8px;
   max-height: 480px;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 8px 20px;
 }
 .project-git-commit-dialog main > span,
@@ -4319,6 +4328,7 @@ a {
   gap: 16px;
   max-height: 500px;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 8px 20px;
 }
 .project-git-update-strategies {
@@ -4758,6 +4768,7 @@ a {
   flex: 0 0 auto;
   max-height: 34%;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 8px 12px;
 }
 
@@ -4942,7 +4953,7 @@ a {
   overflow: hidden;
 }
 .project-git-diff-preview.is-fill {
-  height: 100vh;
+  height: 100%;
 }
 .project-git-diff-preview > header {
   flex: 0 0 36px;
@@ -5058,7 +5069,7 @@ a {
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px 0;
+  padding-block-end: 8px;
   scrollbar-gutter: stable;
 }
 .project-git-diff-hunk {
@@ -5194,6 +5205,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 4px;
 }
 .project-git-diff-window-files button {
@@ -11355,6 +11367,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   min-block-size: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding-block: 4px;
 }

@@ -41,6 +41,7 @@
 .gitapp-settings-panel {
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: var(--base-space-5);
 }
 

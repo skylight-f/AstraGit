@@ -1408,20 +1408,22 @@ export function PushDialog(props: {
         </main>
         <footer>
           {!completed ? (
-            <div className="project-git-push-footer-details">
-              <fieldset disabled={locked} className="project-git-sync-options project-git-push-options">
-                <CheckboxField checked={pushTags} onChange={(event) => setPushTags(event.currentTarget.checked)}>
-                  {props.zh ? '推送所有标签' : 'Push all tags'}
-                </CheckboxField>
-                <CheckboxField checked={forceWithLease} onChange={(event) => setForceWithLease(event.currentTarget.checked)}>
-                  {props.zh ? '强制推送（仅当远端未被他人更新）' : 'Force push only if the remote has not changed'}
-                </CheckboxField>
-              </fieldset>
-              {submitting ? <GitOperationProgress
+            <fieldset disabled={locked} className="project-git-sync-options project-git-push-options">
+              <CheckboxField checked={pushTags} onChange={(event) => setPushTags(event.currentTarget.checked)}>
+                {props.zh ? '推送所有标签' : 'Push all tags'}
+              </CheckboxField>
+              <CheckboxField checked={forceWithLease} onChange={(event) => setForceWithLease(event.currentTarget.checked)}>
+                {props.zh ? '强制推送（仅当远端未被他人更新）' : 'Force push only if the remote has not changed'}
+              </CheckboxField>
+            </fieldset>
+          ) : null}
+          {submitting ? (
+            <div className="project-git-push-progress">
+              <GitOperationProgress
                 repositoryName={props.repositories.find(item => item.id === activePush?.repositoryId)?.name}
                 action={props.zh ? '正在推送' : 'Pushing'}
                 detail={activePush?.pushDestination}
-              /> : null}
+              />
             </div>
           ) : null}
           <div className="project-git-push-actions">

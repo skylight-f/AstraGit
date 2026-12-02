@@ -4,7 +4,7 @@ import { Button } from '../../../ui/Button.js';
 import { VisibleApplicationError } from '../../../ui/ApplicationErrorDialog.js';
 import { gitFileStagePaths } from '../changes/gitFileStages.js';
 import { GitFileStatusIcon, gitFileStatusCategory } from '../components/GitFileStatusIcon.js';
-import { GitPaneSeparator } from '../components/GitPaneSeparator.js';
+import { GitPaneSeparator, GitSidebarSeparator } from '../components/GitPaneSeparator.js';
 
 export function ProjectGitInitialChanges(props: {
   changes: InitialChanges | null;
@@ -26,7 +26,7 @@ export function ProjectGitInitialChanges(props: {
           {changes ? <p className="project-git-stage-empty" title={changes.repositoryName}>{changes.repositoryName}</p> : null}
         </section>
       </aside>
-      <GitPaneSeparator name="navigation" trailingMin={240} label={zh ? '调整 Git 导航宽度' : 'Resize Git navigation'} initial={20} min={12} max={40} />
+      <GitSidebarSeparator name="navigation" label={zh ? '调整 Git 导航宽度' : 'Resize Git navigation'} />
       <div className="project-git-browser-content">
         <div className="git-content-toolbar">
           <strong>{zh ? '文件状态' : 'File Status'}</strong>
@@ -71,7 +71,7 @@ export function ProjectGitInitialChanges(props: {
               </div>
             ) : null}
           </aside>
-          <GitPaneSeparator name="files" trailingMin={240} label={zh ? '调整文件列表宽度' : 'Resize file list'} initial={30} min={15} max={65} />
+          <GitSidebarSeparator name="files" label={zh ? '调整文件列表宽度' : 'Resize file list'} />
           <div className="project-git-change-diff" />
         </div>
       </div>

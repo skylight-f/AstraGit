@@ -19,7 +19,7 @@ export type PushSelection = { repositoryId: string; remote: string; sourceBranch
 export type ChangeStage = 'staged' | 'unstaged';
 export type GitContextEvent = MouseEvent | KeyboardEvent;
 export interface GitContextTarget {
-  kind: 'file' | 'directory' | 'stage' | 'local' | 'remote' | 'tag' | 'commit' | 'stash' | 'repository';
+  kind: 'file' | 'directory' | 'stage' | 'local' | 'remote' | 'tag' | 'commit' | 'stash' | 'repository' | 'submodule';
   repositoryId: string;
   ref: string;
   stage?: ChangeStage;

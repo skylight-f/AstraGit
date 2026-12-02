@@ -1891,12 +1891,14 @@ body:has(.macos-ai-app.zeus-shell) {
   max-height: none;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .macos-ai-app.zeus-shell .project-git-inspector > .project-git-commit-detail {
   grid-column: 1;
   grid-row: 2;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .macos-ai-app.zeus-shell .project-git-inspector > .project-git-diff-preview {
   grid-column: 2;
@@ -1910,6 +1912,7 @@ body:has(.macos-ai-app.zeus-shell) {
   width: min(520px, calc(100vw - 48px));
   max-height: calc(100vh - 80px);
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 24px;
   border: 1px solid var(--base-product-line);
   border-radius: 16px;
@@ -1939,14 +1942,14 @@ body:has(.macos-ai-app.zeus-shell) {
 /* 工作台布局为共享分隔条预留独立网格轨道。 */
 .macos-ai-app.zeus-shell .project-git-browser-layout {
   grid-template-areas: 'navigation resize content';
-  grid-template-columns: minmax(140px, var(--base-git-navigation, 20%)) 8px minmax(0, 1fr);
+  grid-template-columns: var(--base-git-navigation, 240px) 8px minmax(var(--base-git-content-min, 240px), 1fr);
 }
 .macos-ai-app.zeus-shell .git-separator-navigation {
   grid-area: resize;
 }
 .macos-ai-app.zeus-shell .project-git-browser-content > .project-git-navigator-layout {
   grid-template-areas: 'tree resize diff' 'commit commit commit';
-  grid-template-columns: minmax(120px, var(--base-git-files, 30%)) 8px minmax(0, 1fr);
+  grid-template-columns: var(--base-git-files, 300px) 8px minmax(0, 1fr);
 }
 .macos-ai-app.zeus-shell .git-separator-files {
   grid-area: resize;
@@ -2122,6 +2125,7 @@ body:has(.macos-ai-app.zeus-shell) {
   min-height: 0;
   min-width: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 .project-git-stage-empty {
@@ -2344,6 +2348,7 @@ body:has(.macos-ai-app.zeus-shell) {
   max-width: min(360px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: var(--base-space-1);
   border: var(--base-border-none);
   border-radius: var(--base-popover-radius);

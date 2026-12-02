@@ -1,6 +1,6 @@
 .git-interactive-rebase { width:min(900px,94vw); max-height:90vh; display:flex; flex-direction:column; }
 .git-interactive-rebase > header,.git-interactive-rebase > footer { flex-shrink:0; }
-.git-rebase-scroll { min-height:0; overflow:auto; padding:0 4px; }
+.git-rebase-scroll { min-height:0; overflow:auto; scrollbar-gutter:stable; padding:0 4px; }
 .git-rebase-bases { display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; }
 .git-rebase-bases > label { flex:1 1 240px; }
 .git-rebase-bases input,.git-rebase-scroll textarea { box-sizing:border-box; width:100%; min-width:0; font:inherit; padding:8px 8px; border:1px solid var(--base-control-border); border-radius:4px; color:inherit; background:var(--base-control-bg); }
@@ -17,10 +17,10 @@
 .git-rebase-step-line button { flex-shrink:0; border:1px solid var(--base-control-border); background:var(--base-control-bg); color:inherit; border-radius:4px; padding:4px 8px; cursor:pointer; }
 .git-rebase-steps summary { margin-top:8px; cursor:pointer; overflow-wrap:anywhere; }
 .git-rebase-steps small { color:var(--base-product-muted); }
-.git-rebase-steps pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; }
+.git-rebase-steps pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; scrollbar-gutter:stable; }
 .git-rebase-group-message { margin:16px 0; }
 .git-rebase-scroll .git-rebase-check { display:flex; align-items:flex-start; gap:8px; margin:12px 0; }
 .git-rebase-check input { flex-shrink:0; margin-top:4px; }
 .git-rebase-warning { padding:12px; border-radius:4px; background:var(--base-status-warning-bg); color:var(--base-status-warning-text); line-height:1.6; overflow-wrap:anywhere; }
-.git-rebase-warning ul { max-height:160px; overflow:auto; padding-left:20px; }
+.git-rebase-warning ul { max-height:160px; overflow:auto; scrollbar-gutter:stable; padding-left:20px; }
 @media (max-width:600px) { .git-rebase-step-line { flex-wrap:wrap; } .git-rebase-step-line > .zeus-form-select { flex-basis:100%; order:1; } }

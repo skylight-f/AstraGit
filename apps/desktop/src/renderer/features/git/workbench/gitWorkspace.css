@@ -282,6 +282,7 @@
   max-width: min(400px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   border-radius: 8px;
   box-shadow: 0 8px 26px rgb(0 0 0 / 16%);
   padding: 4px;
@@ -348,6 +349,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 8px 8px 8px;
+  scrollbar-gutter: stable;
   scrollbar-color: var(--base-shell-control-line) transparent;
 }
 .macos-ai-app.zeus-shell .project-git-workbench .git-history-pane-heading {
@@ -378,7 +380,14 @@
   border-radius: var(--base-card-radius);
 }
 .macos-ai-app.zeus-shell .project-git-workbench .project-git-browser-layout {
-  grid-template-columns: minmax(140px, var(--base-git-navigation, 20%)) 8px minmax(0, 1fr);
+  overflow-x: auto;
+}
+/* Keep both user-sized columns and a readable preview reachable on narrow windows. */
+.project-git-browser-layout[data-view='changes'] {
+  --base-git-content-min: calc(var(--base-git-files, 300px) + 8px + 240px + 2 * var(--base-border-width));
+}
+.project-git-browser-layout[data-view='stash']:has(.project-git-stash-diff-layout) {
+  --base-git-content-min: calc(var(--base-git-stash-files, 280px) + 8px + 240px + 2 * var(--base-border-width));
 }
 .gitapp-shell.macos-ai-app.zeus-shell .project-git-browser-layout:is([data-view='changes'], [data-view='ignored']) {
   & .project-git-change-tree {
@@ -453,7 +462,7 @@
     'sidebar navigation horizontal horizontal horizontal'
     'sidebar navigation filters inspector details'
     'sidebar navigation graph inspector details';
-  grid-template-columns: max(min(140px, 25%), var(--base-git-navigation, 20%)) 8px minmax(0, 1fr) 8px calc(100% - var(--base-git-history-inspector, 74%));
+  grid-template-columns: var(--base-git-navigation, 240px) 8px minmax(164px, 1fr) 8px max(175px, calc(100% - var(--base-git-history-inspector, 74%)));
   grid-template-rows: minmax(100px, var(--base-git-history-preview, 44%)) 8px auto minmax(0, 1fr);
 
   & > .project-git-browser-content,
@@ -544,6 +553,7 @@
     min-height: 0;
     max-height: none;
     overflow: auto;
+    scrollbar-gutter: stable;
   }
   & .git-history-detail-pane > .project-git-changed-files { padding: 0 8px 8px; }
   & .git-history-detail-pane > .project-git-changed-files > header {
@@ -594,6 +604,24 @@
   min-height: 24px;
   padding-block: 4px;
   border-radius: var(--base-control-radius);
+}
+.project-git-navigator .project-git-submodule-group {
+  position: relative;
+  margin-block-start: var(--base-space-2);
+}
+.macos-ai-app.zeus-shell .project-git-workbench .project-git-navigator .project-git-submodule-group > details > summary {
+  padding-inline-end: calc(var(--base-control-compact-height) + var(--base-space-1));
+  min-block-size: var(--base-control-compact-height);
+}
+.macos-ai-app.zeus-shell .project-git-navigator .project-git-submodule-group > .project-git-submodule-manage {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: var(--base-control-compact-height);
+  block-size: var(--base-control-compact-height);
+  padding: 0;
+  justify-content: center;
+  color: var(--base-product-muted);
 }
 .macos-ai-app.zeus-shell .project-git-workbench .project-git-navigator .project-git-branch-directory-tree button[data-checked-out] {
   color: var(--base-product-text);
@@ -739,6 +767,7 @@
 .macos-ai-app .project-git-branch-popover > .project-git-branch-popover-scroll {
   min-block-size: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 /* 分组首层与标题错开，目录内部继续沿用逐级缩进；滚动统一交给菜单内容容器。 */
@@ -796,6 +825,7 @@
   min-block-size: 0;
   min-inline-size: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 .project-git-menu-confirmation-body:focus-visible {
@@ -817,7 +847,7 @@
 .git-amend-dialog label { display: grid; gap: 8px; }
 .git-amend-dialog .git-checkout-stash { display: flex; align-items: flex-start; }
 .git-amend-dialog textarea { width: 100%; min-height: 120px; resize: vertical; }
-.project-git-menu-action-dialog.git-ignore-dialog { width: min(640px, calc(100vw - 40px)); max-height: calc(100vh - 64px); overflow: auto; }
+.project-git-menu-action-dialog.git-ignore-dialog { width: min(640px, calc(100vw - 40px)); max-height: calc(100vh - 64px); overflow: auto; scrollbar-gutter: stable; }
 .git-ignore-dialog > label { display: grid; gap: 8px; }
 .git-ignore-dialog textarea { width: 100%; }
 .git-ignore-dialog textarea { resize: vertical; min-height: 92px; font-family: ui-monospace, monospace; }
@@ -825,19 +855,19 @@
 .git-ignore-destination code, .git-ignore-destination small { white-space: pre-wrap; overflow-wrap: anywhere; }
 .git-ignore-dialog .git-ignore-confirm { display: flex; align-items: flex-start; gap: 8px; }
 .git-ignore-confirm input { flex: 0 0 auto; accent-color: var(--base-control-accent); }
-.project-git-menu-action-dialog.git-revision-action-dialog { width: min(680px, calc(100vw - 40px)); max-height: calc(100vh - 64px); overflow: auto; }
+.project-git-menu-action-dialog.git-revision-action-dialog { width: min(680px, calc(100vw - 40px)); max-height: calc(100vh - 64px); overflow: auto; scrollbar-gutter: stable; }
 .git-revision-action-dialog > label { display: grid; gap: 8px; }
 .git-revision-action-dialog dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; margin: 0; }
 .git-revision-action-dialog dd { margin: 0; overflow-wrap: anywhere; }
 .git-revision-action-dialog details { border: 1px solid var(--base-product-line); border-radius: 8px; padding: 8px 12px; }
 .git-revision-action-dialog summary { cursor: pointer; }
-.git-revision-action-dialog ul { max-height: 132px; overflow: auto; margin-bottom: 0; padding-left: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.git-revision-action-dialog ul { max-height: 132px; overflow: auto; scrollbar-gutter: stable; margin-bottom: 0; padding-left: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .git-revision-action-dialog .git-revision-confirm { display: flex; align-items: flex-start; gap: 8px; }
 .git-revision-confirm input { flex: 0 0 auto; accent-color: var(--base-control-accent); }
 .git-revision-warning { color: var(--base-danger-text, #a64343); }
 .git-revision-action-dialog > footer { position: sticky; bottom: -1px; background: var(--base-control-bg); padding-top: 8px; flex-wrap: wrap; }
-.git-amend-files { max-height: 140px; overflow: auto; overflow-wrap: anywhere; padding-inline-start: 24px; }
-.project-git-menu-action-dialog.git-repository-settings { width: min(760px, calc(100vw - 40px)); max-height: calc(100vh - 64px); overflow: auto; }
+.git-amend-files { max-height: 140px; overflow: auto; scrollbar-gutter: stable; overflow-wrap: anywhere; padding-inline-start: 24px; }
+.project-git-menu-action-dialog.git-repository-settings { width: min(760px, calc(100vw - 40px)); max-height: calc(100vh - 64px); overflow: auto; scrollbar-gutter: stable; }
 .git-repository-settings h3 { margin: 0 0 8px; font-size: 12px; }
 .git-repository-settings label { display: grid; gap: 8px; }
 .git-repository-settings .git-checkout-stash { display: flex; align-items: flex-start; }
@@ -884,6 +914,7 @@
   min-height: 0;
   padding: 4px 20px 16px;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 .git-branch-management-body > p { margin: 0; }
@@ -936,6 +967,7 @@
   gap: 4px;
   max-height: min(260px, 36dvh);
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding: 4px;
 }
@@ -945,7 +977,7 @@
 .git-branch-choice-group > summary > svg { flex: none; color: var(--base-product-muted); }
 .git-branch-choice-group[open] > summary > svg { transform: rotate(90deg); }
 .git-branch-choice-group > summary:hover { background: var(--base-product-panel-muted); }
-.git-branch-choice-group > summary > input { flex: none; }
+.git-branch-choice-group > summary > input { flex: none; margin: 0; }
 .git-branch-choice-group > summary > small { color: var(--base-product-muted); }
 .git-branch-picker .git-branch-choice-group input[type="checkbox"]:indeterminate {
   background: var(--base-product-accent);
@@ -960,11 +992,13 @@
   transform: none;
 }
 .git-branch-choice-group > summary:focus-visible { outline: 2px solid var(--base-shell-focus); outline-offset: -2px; }
-.git-branch-choice-children { padding-inline-start: 16px; }
+.git-branch-choice-children { padding-inline-start: var(--base-space-4); }
 .git-branch-delete-list .git-branch-choice {
   align-items: center;
   min-height: 32px;
   padding: 4px 8px;
+  /* Align with the group checkbox after the disclosure icon and gap. */
+  padding-inline-start: var(--base-space-7);
   box-sizing: border-box;
   border-radius: 4px;
 }
@@ -998,6 +1032,7 @@
   max-height: 120px;
   margin: 0 0 0 24px;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding: 8px 12px;
   border-radius: 8px;

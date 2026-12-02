@@ -33,6 +33,7 @@ import { describeUserFacingError, splitGitRemoteBranch } from '@astragit/shared'
 import { gitFailureCode, gitFailureContext, gitFailureTitle, gitOperationBusyState } from './gitOperationFeedback.js';
 import { createApplyStashConfirmation } from '../stash/applyStashConfirmation.js';
 import { usePushBatch } from '../repository/usePushBatch.js';
+import { submoduleRelativePath } from '../repository/submoduleNavigation.js';
 import type { BranchKind, BusyState, ChangeStage, ExecutionOutcome, GitContextEvent, GitContextTarget, GitDiffOptions, OperationTone, ProjectGitWorkbenchProps, PushSelection } from './gitWorkbenchTypes.js';
 
 const projectGitViewPreferences = new Map<string, { repositoryId: string; searchQuery: string }>();
@@ -669,12 +670,30 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
       setContextMenu(null);
       return;
     }
-    const repository = repositories.find((item) => item.id === target.repositoryId);
-    if (!repository) return;
+    const contextRepository = repositories.find((item) => item.id === target.repositoryId);
+    if (!contextRepository) return;
     const copy = (text: string) => navigator.clipboard.writeText(text);
     const label = (cn: string, en: string) => (zh ? cn : en);
-    let menuTitle = target.ref || repository.name;
+    let menuTitle = target.ref || contextRepository.name;
     const items: GitMenuItem[] = [];
+    let repository = contextRepository;
+    if (target.kind === 'submodule') {
+      const module = contextRepository.snapshot.submodules?.find(item => item.path === target.ref);
+      if (!module) return;
+      const title = module.initialized ? label('更新子模块', 'Update submodule') : label('初始化子模块', 'Initialize submodule');
+      items.push({
+        label: title,
+        disabled: busy !== null || sourceLocked,
+        run: () => execute(contextRepository, { type: 'submodule_update', path: module.path }, title).then(() => {}),
+      });
+      const path = submoduleRelativePath(contextRepository.relativePath, module.path);
+      const child = repositories.find(item => item.relativePath === path);
+      if (!child) {
+        setContextMenu({ ...position, anchor, title: menuTitle, items, target });
+        return;
+      }
+      repository = child;
+    }
     const action = (title: string, value: ProjectGitAction, confirmation?: string, danger = false, disabled = false) =>
       items.push({
         label: title,
@@ -963,7 +982,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
   }
 
   function openSubmoduleRepository(repository: ProjectGitRepositoryWorkbenchItem, path: string): void {
-    const relativePath = [repository.relativePath === '.' ? '' : repository.relativePath, path].filter(Boolean).join('/');
+    const relativePath = submoduleRelativePath(repository.relativePath, path);
     const target = currentSnapshot.current?.repositories.find(item => item.relativePath === relativePath);
     if (!target) {
       setError(zh ? '子仓库尚未被项目发现，请重新载入工作台后查看。' : 'The module has not been discovered in this project. Reload the workbench first.');

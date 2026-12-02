@@ -8,6 +8,7 @@
   gap: var(--base-space-1);
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding-block: var(--base-space-1) var(--base-space-2);
   font-size: var(--base-type-size-label);
 }

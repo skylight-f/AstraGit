@@ -2,7 +2,7 @@
 .git-lfs-dialog>p,.git-lfs-notice { padding:12px 20px; margin:0; line-height:1.6; }
 .git-lfs-notice { background:var(--base-product-panel-muted); border-bottom:1px solid var(--base-product-line); }
 .git-lfs-layout { display:grid; grid-template-columns:minmax(0,var(--base-git-lfs-list,34%)) 8px minmax(0,1fr); flex:1; min-width:0; min-height:0; }
-.git-lfs-layout>aside,.git-lfs-form { overflow:auto; min-width:0; padding:12px; }
+.git-lfs-layout>aside,.git-lfs-form { overflow:auto; scrollbar-gutter:stable; min-width:0; padding:12px; }
 .git-lfs-layout nav { display:flex; gap:8px; margin-bottom:12px; }
 .git-lfs-layout nav button { font:inherit; padding:4px 8px; border:1px solid var(--base-control-border); border-radius:4px; color:inherit; background:var(--base-control-bg); }
 .git-lfs-layout nav button[aria-pressed=true] { background:var(--base-product-selected); }
