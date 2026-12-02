@@ -519,7 +519,7 @@ export function App(props: AppProps) {
               </Button>)}
             </nav>}
           </div>
-          <WorkspaceSearch client={props.client} projects={sortedProjects} project={activeProject} zh={zh} mac={props.customTitlebar === true} disabled={sourceBatchBusy || repositorySetup.busy} onNavigate={navigateSearch} />
+          <WorkspaceSearch projects={sortedProjects} activeProjectId={activeProjectId} zh={zh} mac={props.customTitlebar === true} disabled={sourceBatchBusy || repositorySetup.busy} onOpenProject={projectId => navigateSearch({ kind: 'project', projectId })} />
           <div className="gitapp-titlebar-actions"><button ref={reviewButton} type="button" disabled={!activeProject || settingsOpen} aria-label={zh ? '代码评审' : 'Code review'} title={zh ? '代码评审' : 'Code review'} aria-expanded={reviewVisible} aria-controls="gitapp-code-review" onClick={() => { setReviewVisited(true); setReviewOpen(value => !value); }}><ShieldCheck size={20} /><span>{zh ? '评审' : 'Review'}</span></button></div>
         </header>
       <div className="gitapp-layout">

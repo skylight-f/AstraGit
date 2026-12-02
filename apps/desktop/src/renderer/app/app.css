@@ -178,11 +178,9 @@ body {
 .gitapp-search-popover [role='option'] > span { display: flex; align-items: baseline; flex: 1; gap: var(--base-space-2); min-width: 0; }
 .gitapp-search-popover strong, .gitapp-search-popover small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gitapp-search-popover strong { flex: none; max-width: 65%; color: var(--base-shell-ink); font-weight: var(--base-type-weight-semibold); }
-.gitapp-search-popover small, .gitapp-search-popover em { color: var(--base-shell-muted); font-size: var(--base-type-size-caption); }
-.gitapp-search-popover em { flex: none; font-style: normal; white-space: nowrap; }
+.gitapp-search-popover small { color: var(--base-shell-muted); font-size: var(--base-type-size-caption); }
 .gitapp-search-status { margin: 0; padding: var(--base-space-1) var(--base-space-2); color: var(--base-shell-muted); }
 .gitapp-search-status:empty { padding: 0; }
-.gitapp-search-status > button { border: 0; background: transparent; color: var(--base-shell-brand-ink); font: inherit; cursor: pointer; }
 
 .gitapp-layout {
   display: grid;

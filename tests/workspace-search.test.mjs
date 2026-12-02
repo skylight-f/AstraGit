@@ -10,38 +10,31 @@ const snapshot = { projectId: 'project', projectName: '示例项目', repositori
   repo('web', 'apps/web', [file('README.md', '?', '?'), file('conflict.txt', 'U', 'U')], ['conflict.txt']),
 ] };
 
-test('workspace search matches names, paths, Unicode and multiple terms, ranking an exact filename first', () => {
-  assert.equal(searchWorkspace(projects, snapshot, 'astragit')[0].destination.projectId, 'other');
-  assert.equal(searchWorkspace(projects, snapshot, '工作区')[0].destination.kind, 'project');
-  assert.equal(searchWorkspace(projects, snapshot, '说明')[0].destination.path, 'docs/说明.md');
-  const results = searchWorkspace(projects, snapshot, 'WEB readme');
-  assert.equal(results.length, 1);
-  assert.deepEqual(results[0].destination, { kind: 'file', projectId: 'project', repositoryId: 'web', path: 'README.md', stage: 'unstaged' });
-  assert.equal(searchWorkspace(projects, snapshot, 'README.md')[0].title, 'README.md');
-  assert.equal(searchWorkspace(projects, snapshot, 'old name')[0].destination.path, 'src/new name.ts');
+test('project search matches names, paths, Unicode and multiple terms, ranking an exact project name first', () => {
+  const candidates = [
+    { id: 'path-match', name: '副本', localPath: '/archive/AstraGit' },
+    { id: 'name-match', name: 'AstraGit worktree', localPath: '/worktree' },
+    ...projects,
+  ];
+  assert.deepEqual(searchWorkspace(candidates, 'ＡＳＴＲＡＧＩＴ').map(project => project.id), ['other', 'name-match', 'path-match']);
+  assert.deepEqual(searchWorkspace(projects, '示例 工作区'), [projects[0]]);
 });
 
-test('search preserves repository and staging identities and excludes nested-repository placeholders', () => {
-  const results = searchWorkspace(projects, snapshot, 'readme');
-  assert.equal(results.length, 3);
-  assert.equal(new Set(results.map(result => result.id)).size, 3);
-  assert.deepEqual(results.filter(result => result.destination.repositoryId === 'root').map(result => result.destination.stage), ['staged', 'unstaged']);
-  assert.equal(searchWorkspace(projects, snapshot, 'apps/web/').filter(result => result.destination.kind === 'file').length, 0);
-  const conflict = searchWorkspace(projects, snapshot, 'conflict.txt');
-  assert.equal(conflict.length, 1);
-  assert.equal(conflict[0].destination.stage, 'unstaged');
+test('project search does not match names and paths known only to repositories or changed files', () => {
+  for (const query of ['web', 'apps/web', 'README.md', 'old name', 'conflict.txt']) {
+    assert.deepEqual(searchWorkspace(projects, query), []);
+  }
 });
 
-test('empty and unavailable projects still support bounded project navigation without offering every changed file', () => {
-  assert.equal(searchWorkspace(projects, null, 'astragit')[0].destination.kind, 'project');
-  assert.ok(searchWorkspace(projects, snapshot, '').every(result => result.destination.kind !== 'file'));
-  assert.equal(searchWorkspace(projects, snapshot, '', 2).length, 2);
-  assert.deepEqual(searchWorkspace(projects, snapshot, 'does-not-exist'), []);
-  assert.deepEqual(searchWorkspace([], null, ''), []);
+test('empty search lists registered projects in the supplied order up to the result limit', () => {
+  assert.deepEqual(searchWorkspace(projects, '   '), projects);
+  assert.deepEqual(searchWorkspace(projects, '', 1), [projects[0]]);
+  assert.deepEqual(searchWorkspace(projects, '', 0), []);
+  assert.deepEqual(searchWorkspace([], ''), []);
 });
 
 test('navigation refuses stale projects, repositories, files and staging versions while retaining actual conflict targets', () => {
-  const target = searchWorkspace(projects, snapshot, 'README.md').find(result => result.destination.kind === 'file' && result.destination.stage === 'staged').destination;
+  const target = { kind: 'file', projectId: 'project', repositoryId: 'root', path: 'README.md', stage: 'staged' };
   assert.equal(searchDestinationAvailable(snapshot, target), true);
   assert.equal(searchDestinationAvailable(snapshot, { ...target, projectId: 'other' }), false);
   assert.equal(searchDestinationAvailable(snapshot, { ...target, repositoryId: 'removed' }), false);
