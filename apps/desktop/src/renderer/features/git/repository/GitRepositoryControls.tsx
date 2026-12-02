@@ -8,6 +8,7 @@ import { RepositoryPushFields } from './RepositoryPushFields.js';
 import './repositorySyncDialog.css';
 import { branchPushTarget, createPushDraft, defaultRemote, type PushDestinationDraft } from './pushTarget.js';
 import { repositoryColor } from './repositoryColor.js';
+import { formatGitDivergence } from './gitDivergence.js';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { MenuSurface, type MenuSubmenuAnchor } from '../../../ui/MenuSurface.js';
@@ -915,14 +916,9 @@ export function BranchTreeEntry(props: Parameters<typeof BranchDirectoryTree>[0]
   if (props.node.children.size > 0) {
     return <BranchTreeFolder {...props} />;
   }
-  const divergence = props.branchDivergences?.[props.node.branch];
-  const divergenceText = divergence ? [divergence.ahead ? `↑${divergence.ahead}` : '', divergence.behind ? `↓${divergence.behind}` : ''].filter(Boolean).join(' ') : '';
-  const divergenceLabel = divergence
-    ? [divergence.ahead ? (props.zh ? `领先 ${divergence.ahead}` : `Ahead ${divergence.ahead}`) : '', divergence.behind ? (props.zh ? `落后 ${divergence.behind}` : `Behind ${divergence.behind}`) : '']
-        .filter(Boolean)
-        .join(props.zh ? '，' : ', ')
-    : '';
   const branch = props.node.branch;
+  const counts = props.branchDivergences?.[branch];
+  const divergence = counts ? formatGitDivergence(counts, props.zh) : null;
   const actionsLabel = props.zh ? '引用操作' : 'Reference actions';
   return (
     <div className="project-git-reference-row" onContextMenu={(event) => props.onContextMenu(event, branch)}>
@@ -931,7 +927,7 @@ export function BranchTreeEntry(props: Parameters<typeof BranchDirectoryTree>[0]
         className={branch === (props.selected ?? props.current) ? 'is-current' : ''}
         data-checked-out={branch === props.current || undefined}
         aria-current={props.selected === branch ? 'true' : undefined}
-        aria-label={branch === props.current ? `${branch}, ${props.zh ? '当前检出分支' : 'Checked out branch'}${divergenceLabel ? `, ${divergenceLabel}` : ''}` : undefined}
+        aria-label={branch === props.current ? `${branch}, ${props.zh ? '当前检出分支' : 'Checked out branch'}${divergence ? `, ${divergence.label}` : ''}` : undefined}
         // 分支图标与目录箭头共用前导位置；隐藏图标时才用 padding 补足该位置。
         style={{ paddingLeft: `${props.depth * 20 + (props.hideBranchIcons ? 25 : 5)}px` }}
         onClick={() => props.onSelect?.(branch)}
@@ -944,9 +940,9 @@ export function BranchTreeEntry(props: Parameters<typeof BranchDirectoryTree>[0]
         {branch === props.current ? <span className="git-current-branch-dot" aria-hidden="true" /> : null}
         {props.hideBranchIcons ? null : <GitBranch aria-hidden="true" />}
         <span>{props.node.name}</span>
-        {divergenceText ? (
-          <span className="git-tracking-badge" aria-label={divergenceLabel} title={divergenceLabel}>
-            {divergenceText}
+        {divergence ? (
+          <span className="git-tracking-badge is-diverged" aria-label={divergence.label} title={divergence.label}>
+            {divergence.text}
           </span>
         ) : null}
       </button>

@@ -44,8 +44,8 @@
 | 选项与菜单 | 表单单选使用 `Select`，模型和图标类入口可直接使用 `ZeusSelect`。两者共用圆角浮层与非模态投影。普通悬停使用中性底色，选中使用整行浅色强调面及勾选，焦点使用独立轮廓。长列表在视口内滚动，可按名称搜索。动作菜单用 `MenuSurface`，Git 右键操作沿用 `GitContextMenu`。[ZeusSelect](../apps/desktop/src/renderer/ui/ZeusSelect.tsx) · [MenuSurface](../apps/desktop/src/renderer/ui/MenuSurface.tsx) · [GitContextMenu](../apps/desktop/src/renderer/features/git/components/GitContextMenu.tsx) |
 | 工具栏筛选与搜索 | 同排的下拉 `Select` 和搜索框 `SearchInput` 使用 `density="compact"`，通过同一个 28 px 尺寸变量对齐。工具栏负责分配宽度与换行。[FormControls](../apps/desktop/src/renderer/ui/FormControls.tsx) |
 | 文件、历史与差异 | Git 状态图标沿用 `GitFileStatusIcon`，提交历史沿用 `GitHistoryTable`，文件差异沿用 `SideBySideDiff`。保留现有选择、定位、复制和滚动方式，并在支持的场景提供左右两栏与统一视图。[文件状态图标](../apps/desktop/src/renderer/features/git/components/GitFileStatusIcon.tsx) · [历史表格](../apps/desktop/src/renderer/features/git/history/GitHistoryTable.tsx) · [差异查看器](../apps/desktop/src/renderer/features/git/diff/ProjectGitDiffViewer.tsx) |
-| 文件列表选中态 | 贮藏、提交历史和本地变更的文件行统一使用 `SelectableRow`。选中仅使用整行浅蓝色圆角底，禁止附加左侧竖线。键盘焦点保留独立轮廓，选中时悬停保持选中底色。[SelectableRow](../apps/desktop/src/renderer/ui/SelectableRow.tsx) |
-| 分栏与错误 | 可调面板使用 `GitPaneSeparator`，分隔条中央的三点拖拽柄沿分隔条方向排列。提供拖动、方向键和恢复默认入口。失败反馈沿用应用错误组件，提示失败的操作及适用的恢复入口。合理区分加载中、空结果、已完成和失败。[分栏控件](../apps/desktop/src/renderer/features/git/components/GitPaneSeparator.tsx) · [错误组件](../apps/desktop/src/renderer/ui/ApplicationErrorDialog.tsx) |
+| 列表选中态 | 贮藏、提交历史和本地变更的文件行统一使用 `SelectableRow`。鼠标和方向键选中的行使用整行浅蓝色底，悬停时保持选中底色。未选中的行和行内操作保留独立的键盘焦点轮廓。[SelectableRow](../apps/desktop/src/renderer/ui/SelectableRow.tsx) |
+| 分栏与错误 | 可调面板使用 `GitPaneSeparator`。本地变更的文件列表与差异区直接以细线分隔，悬停、键盘聚焦或拖动时高亮。表头中的列宽分隔线使用细竖线。其他面板分隔条使用三点拖拽柄。提供拖动、方向键和恢复默认入口。失败反馈沿用应用错误组件，提示失败的操作及适用的恢复入口。合理区分加载中、空结果、已完成和失败。[分栏控件](../apps/desktop/src/renderer/features/git/components/GitPaneSeparator.tsx) · [错误组件](../apps/desktop/src/renderer/ui/ApplicationErrorDialog.tsx) |
 
 - 通用操作图标使用现有 Phosphor 图标。带文字按钮的装饰图标标为 `aria-hidden`，纯图标按钮提供本地化的可访问名称。文件状态、冲突和危险操作同时用文字、符号或带名称的图标表达。
 - 保留键盘焦点可见性。选择控件用与行为匹配的 ARIA 状态，菜单和弹窗检查 `Tab`、方向键及 `Esc` 的相应行为。关闭弹窗后将焦点归还给合适的触发位置。
@@ -57,8 +57,9 @@
 ## 布局与文案
 
 - 应用级入口放在现有外壳。仓库级操作归入工作台工具栏，文件或提交操作放在对应列表行、右键菜单或详情区。工具栏按动作分组，低频入口沿用「操作」菜单。当前分支选择器固定在仓库列表上方，仓库树可以独立滚动。
-- 平铺文件列表和差异标题优先显示文件名，目录作为次级文字，悬停或使用无障碍接口可获得完整路径。整文件新增或删除采用单栏。新增文件显示新行号、加号和内容，删除文件显示原行号、减号和删除前的内容。并排差异标出变更前后，重命名时保留两侧路径。差异区块共用面板的纵向滚动，各代码栏可独立横向滚动。滚动当前区块时，其标题与操作按钮固定在滚动区域顶部。增删计数靠近视图切换。选行提示、计数与动作保持在同一操作区，在窄栏内按需要换行。暂存或取消暂存是该区域的主要动作，放弃继续使用确认流程。
-- 本地变更内容区宽度达到 860 px 时，文件列表占满左列，提交区停靠在右侧差异下方。较窄时提交区横跨两个面板，给表单和操作保留完整宽度。保留文件分栏、提交区高度调整和展开收起入口。
+- 平铺文件列表和差异标题优先显示文件名，目录作为次级文字，悬停或使用无障碍接口可获得完整路径。整文件新增或删除采用单栏。新增文件显示新行号、加号和内容，删除文件显示原行号、减号和删除前的内容。并排差异标出变更前后，通过两列标题之间的分隔条调整宽度，重命名时保留两侧路径。差异区块共用面板的纵向滚动，各代码栏可独立横向滚动。滚动当前区块时，其标题与操作按钮固定在滚动区域顶部。增删计数靠近视图切换。选行提示、计数与动作保持在同一操作区，在窄栏内按需要换行。暂存或取消暂存是该区域的主要动作，放弃继续使用确认流程。
+- 本地变更内容区宽度达到 860 px 时，文件列表占满左列，提交区停靠在右侧差异下方。较窄时提交区横跨两个面板，给表单和操作保留完整宽度。保留文件分栏、提交区高度调整和展开收起入口。首个差异区块紧接选行工具栏或差异列头，两者之间用一条分割线。
+- 提交历史多选时，变更文件列表汇总所有选中提交。同一路径只显示一次，增删行数按提交累加，差异可按受影响的提交切换。合并提交的差异沿用第一父提交作为基线。右键菜单提供两笔提交快照比较。
 - 暂存视图的提交区用一行显示当前仓库、暂存状态和提交选项。提交选项使用无边框下拉触发器，标题区的辅助控件采用桌面小字 12/20 px。模型框随内容收缩，长名称截断并可悬停查看。说明正文使用 14/22 px，生成反馈显示在编辑框底部。底部多仓库提交用无边框样式靠左，取消和主提交动作成组靠右，推送选项和远程分支在两组按钮之间，空间不足时移到按钮行上方。提交区可操作控件统一为 24 px，底部按钮使用 Small 的 14/22 px、常规字重和 8 px 左右内边距。[按钮场景和尺寸](https://mastergo.com/file/154565845141502?page_id=233%3A783447&layer_id=233%3A804330&devMode=true)
 - 拉取和推送共用 840 px 宽度、带方向图标的标题区和固定底部按钮区。主体可独立滚动。推送分支表统一普通行底色，用选中底色表达勾选状态。当前仓库全选和跨仓库选中计数放在表格下方。
 - Windows 标题栏将应用菜单、工作区搜索与原生窗口按钮放在同一行。Windows 和 macOS 的桌面菜单随应用语言切换。仓库菜单复用当前工作台工具栏的操作和可用状态。开发者工具与界面重载入口在开发版提供。

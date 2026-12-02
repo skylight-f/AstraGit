@@ -7,6 +7,9 @@
 .git-file-status-icon .git-file-status-background {
   fill: var(--base-color-status-3);
 }
+.git-file-status-icon[data-status='modified'] .git-file-status-background {
+  fill: #facc15;
+}
 .git-file-status-icon:is([data-status='added'], [data-status='untracked'], [data-status='copied']) .git-file-status-background {
   fill: var(--base-color-status-1);
 }

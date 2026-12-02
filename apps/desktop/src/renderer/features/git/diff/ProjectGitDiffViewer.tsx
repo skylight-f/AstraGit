@@ -254,13 +254,15 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
     const container = columns.current;
     const content = hunks.current;
     if (!sideBySide || !container || !content) return;
-    // 给滚动条单独留出宽度，让表头、所有区块和唯一的分隔条使用相同的列尺寸。
+    // 给滚动条单独留出宽度，让表头和所有区块使用相同的列尺寸。
     const measure = () => {
       container.style.setProperty('--base-git-diff-scrollbar', `${Math.max(0, content.offsetWidth - content.clientWidth)}px`);
       const width = container.getBoundingClientRect().width;
       if (width <= 0) return;
-      const sideMinimum = Math.min(120, Math.max(0, (width - 6) / 2));
-      const next = { min: Math.max(15, sideMinimum / width * 100), max: Math.min(85, (width - sideMinimum - 6) / width * 100) };
+      const dividerWidth = container.querySelector<HTMLElement>('.git-separator-diff-columns')?.offsetWidth ?? 1;
+      const columnsWidth = Math.max(0, width - dividerWidth);
+      const sideMinimum = Math.min(120, columnsWidth / 2);
+      const next = { min: Math.max(15, sideMinimum / width * 100), max: Math.min(85, (columnsWidth - sideMinimum) / width * 100) };
       setColumnBounds(current => Math.abs(current.min - next.min) < 0.1 && Math.abs(current.max - next.max) < 0.1 ? current : next);
     };
     const observer = new ResizeObserver(measure);
@@ -305,8 +307,16 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
       <div ref={columns} className="project-git-diff-side-by-side">
         {sideBySide ? (
           <div className="project-git-diff-side-head">
-            <div><strong>{props.zh ? '变更前' : 'Before'}</strong>{oldPath !== newPath ? <code title={oldPath}>{oldPath}</code> : null}</div>
-            <div><strong>{props.zh ? '变更后' : 'After'}</strong>{oldPath !== newPath ? <code title={newPath}>{newPath}</code> : null}</div>
+            <div className="project-git-diff-side-label"><strong>{props.zh ? '变更前' : 'Before'}</strong>{oldPath !== newPath ? <code title={oldPath}>{oldPath}</code> : null}</div>
+            <GitPaneSeparator
+              name="diff-columns"
+              target=".project-git-diff-side-by-side"
+              label={props.zh ? '调整变更前后差异列宽度' : 'Resize before and after diff columns'}
+              initial={50}
+              min={columnBounds.min}
+              max={columnBounds.max}
+            />
+            <div className="project-git-diff-side-label"><strong>{props.zh ? '变更后' : 'After'}</strong>{oldPath !== newPath ? <code title={newPath}>{newPath}</code> : null}</div>
           </div>
         ) : null}
         <div key={`${file.stage ?? ''}:${filePath}`} ref={hunks} className="project-git-diff-hunks" role="region" tabIndex={0} aria-label={props.zh ? '差异区块' : 'Diff hunks'}>
@@ -328,7 +338,6 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
             />
           ))}
         </div>
-        {sideBySide ? <GitPaneSeparator name="diff-columns" label={props.zh ? '调整变更前后差异列宽度' : 'Resize before and after diff columns'} initial={50} min={columnBounds.min} max={columnBounds.max} /> : null}
       </div>
     </section>
   );

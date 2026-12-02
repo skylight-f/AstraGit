@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="AstraGit">
   <defs>
     <radialGradient id="tile" cx="16%" cy="2%" r="114%">
-      <stop stop-color="#ffbd83"/>
-      <stop offset=".42" stop-color="#fb7960"/>
-      <stop offset=".75" stop-color="#e94b63"/>
-      <stop offset="1" stop-color="#b42b68"/>
+      <stop stop-color="#5c92ff"/>
+      <stop offset=".42" stop-color="#3370ff"/>
+      <stop offset=".75" stop-color="#2152d9"/>
+      <stop offset="1" stop-color="#1237b3"/>
     </radialGradient>
     <linearGradient id="edge" x2="82%" y2="100%">
-      <stop stop-color="#ffe0b9"/>
-      <stop offset=".48" stop-color="#fb9a83"/>
-      <stop offset="1" stop-color="#ac285e"/>
+      <stop stop-color="#d6e8ff"/>
+      <stop offset=".48" stop-color="#5c92ff"/>
+      <stop offset="1" stop-color="#07228c"/>
     </linearGradient>
   </defs>
   <path d="M308 102H716
@@ -19,7 +19,7 @@
            C102 222 103 179 141 141C179 103 222 102 308 102Z"
         fill="url(#tile)" stroke="url(#edge)" stroke-width="4"/>
   <g transform="translate(22 -22)">
-    <g transform="rotate(45 512 512)" fill="none" stroke="#fff1dd">
+    <g transform="rotate(45 512 512)" fill="none" stroke="#f0f7ff">
       <path d="M352 660V628C352 541 512 548 512 461V294
                M672 660V628C672 541 512 548 512 461"
             stroke-width="56"/>
@@ -28,6 +28,6 @@
     </g>
     <path d="M666 279C676 330 694 348 745 358
              C694 368 676 386 666 437C656 386 638 368 587 358
-             C638 348 656 330 666 279Z" fill="#fff1dd"/>
+             C638 348 656 330 666 279Z" fill="#f0f7ff"/>
   </g>
 </svg>

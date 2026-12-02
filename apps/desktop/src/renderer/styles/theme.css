@@ -1837,11 +1837,20 @@ body:has(.macos-ai-app.zeus-shell) {
 .macos-ai-app.zeus-shell .project-git-navigator button > .git-tracking-badge {
   flex: 0 0 auto;
   font-size: 12px;
-  padding: 4px 4px;
+  line-height: var(--base-type-line-caption);
+  padding: 0 var(--base-space-1);
   border-radius: 4px;
   background: var(--base-interaction-hover);
   color: var(--base-product-muted);
   white-space: nowrap;
+}
+.macos-ai-app.zeus-shell .project-git-navigator button > .git-tracking-badge.is-diverged {
+  padding-inline: 5px;
+  background: var(--base-product-muted);
+  color: var(--base-card-background);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 15px;
 }
 
 /* SourceTree 式固定导航：右侧历史上方是提交图，下方是文件、元数据与差异。 */
@@ -1949,10 +1958,12 @@ body:has(.macos-ai-app.zeus-shell) {
 }
 .macos-ai-app.zeus-shell .project-git-browser-content > .project-git-navigator-layout {
   grid-template-areas: 'tree resize diff' 'commit commit commit';
-  grid-template-columns: var(--base-git-files, 300px) 8px minmax(0, 1fr);
+  grid-template-columns: var(--base-git-files, 300px) var(--base-divider-width) minmax(0, 1fr);
 }
 .macos-ai-app.zeus-shell .git-separator-files {
   grid-area: resize;
+  width: var(--base-divider-width);
+  background: var(--base-workspace-divider);
 }
 .macos-ai-app.zeus-shell .project-git-browser-content > .project-git-log-layout {
   grid-template-rows: minmax(100px, var(--base-git-history, 45%)) 8px minmax(0, 1fr);
@@ -2287,9 +2298,9 @@ body:has(.macos-ai-app.zeus-shell) {
     background: var(--base-source-list-selected);
   }
 }
-/* 文件预览按钮的键盘焦点绘制在整行上。 */
+/* 未选中的文件行用整行轮廓标示键盘焦点。 */
 .macos-ai-app.zeus-shell :is(.project-git-change-file-row, .source-git-file, .git-ignored-row) {
-  &:has(> button:first-of-type:focus-visible) {
+  &:not([data-selected='true'], .is-active, .is-selected):has(> button:first-of-type:focus-visible) {
     outline: 2px solid var(--base-product-accent);
     outline-offset: -2px;
   }

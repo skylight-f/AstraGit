@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "sha256": {
-    "apps/desktop/build/icon.svg": "ac816d1cd8726c608b41d176cf15be410650e69294bbe02e69413faa79b2585a",
+    "apps/desktop/build/icon.svg": "46b41348c71dc86c4dd72f4c9591487d0b293ec67f96180b4c1d8727f56e382b",
     "scripts/generate-icons.mjs": "e3ebe9cc6ef699511fd7f362ae4cbcfa1df988d1ff5da11714fa8f49eeb89e9f",
     "scripts/render-icon.swift": "aacf51754b9862adeb506efbfd4d3a1a6a989d247f8a2732bf583969fe189956",
-    "apps/desktop/build/icon.png": "58dddf8c1846cfdc817fb3056d49019d84519f7cafa72345771d95f6b93c9993",
-    "apps/desktop/build/icon.icns": "7b941e1cd9004a5f61fc0c364dbaa8996b43f8efe5ff79eef498f61bdb85b1ec"
+    "apps/desktop/build/icon.png": "edfca0ccc595da2638066cdc440419a92e39d2815dda63488a3651e7b6e5793a",
+    "apps/desktop/build/icon.icns": "5fc883a5bb0f2e328cb5fffb9e99c5e742cf102fdadfce75e4ac28950c61be98"
   }
 }

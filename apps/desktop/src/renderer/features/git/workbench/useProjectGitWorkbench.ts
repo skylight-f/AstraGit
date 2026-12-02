@@ -37,6 +37,7 @@ import { submoduleRelativePath } from '../repository/submoduleNavigation.js';
 import type { BranchKind, BusyState, ChangeStage, ExecutionOutcome, GitContextEvent, GitContextTarget, GitDiffOptions, OperationTone, ProjectGitWorkbenchProps, PushSelection } from './gitWorkbenchTypes.js';
 
 const projectGitViewPreferences = new Map<string, { repositoryId: string; searchQuery: string }>();
+const historyOrderPreferenceKey = 'astragit.git.history-order.v1';
 
 export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
   const zh = props.language === 'zh-CN';
@@ -158,7 +159,21 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
   const [historyPage, setHistoryPage] = useState<{ key: string; commits: GitHistorySearchCommit[]; hasMore: boolean; nextCursor: string | null } | null>(null);
   const [historySearch, setHistorySearch] = useState(searchQuery.trim());
   const [historyField, setHistoryField] = useState<GitHistorySearchField>('all');
-  const [historyOrder, setHistoryOrder] = useState<'topo' | 'date'>('topo');
+  const [historyOrder, setHistoryOrder] = useState<'topo' | 'date'>(() => {
+    try {
+      return localStorage.getItem(historyOrderPreferenceKey) === 'date' ? 'date' : 'topo';
+    } catch {
+      return 'topo';
+    }
+  });
+  const changeHistoryOrder = (order: typeof historyOrder) => {
+    setHistoryOrder(order);
+    try {
+      localStorage.setItem(historyOrderPreferenceKey, order);
+    } catch {
+      /* 存储不可用时保留当前视图选择。 */
+    }
+  };
   const [historyReload, setHistoryReload] = useState(0);
   const historyAbort = useRef<AbortController | null>(null);
   useEffect(() => { const timer = setTimeout(() => setHistorySearch(searchQuery.trim()), 250); return () => clearTimeout(timer); }, [searchQuery]);
@@ -1089,7 +1104,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
     history: {
       allCommits, commitDetail, commitLoading, historyError, historyField, historyKey, historyLoading,
       historyOrder, historyPage, historyRef, loadHistory, openReferenceHistory, searchQuery,
-      setHistoryField, setHistoryOrder, setHistoryRef, setSearchQuery,
+      setHistoryField, setHistoryOrder: changeHistoryOrder, setHistoryRef, setSearchQuery,
     },
     drafts: {
       commitAndPush, commitGenerationFeedback, commitMessages, commitRequest, generateCommitMessage,

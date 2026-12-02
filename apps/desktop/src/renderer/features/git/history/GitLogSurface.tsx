@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Mous
 import { createPortal } from 'react-dom';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/csr/GitBranch';
-import type { DashboardClient, GitRevisionComparison, GitHistorySearchCommit, ProjectGitCommitDetail, ProjectGitRepositoryWorkbenchItem } from '../../../api/apiClient.js';
+import type { DashboardClient, GitHistorySearchCommit, ProjectGitCommitDetail, ProjectGitRepositoryWorkbenchItem } from '../../../api/apiClient.js';
 import { Button } from '../../../ui/Button.js';
 import { VisibleApplicationError } from '../../../ui/ApplicationErrorDialog.js';
 import { SideBySideDiff } from '../diff/ProjectGitDiffViewer.js';
@@ -16,6 +16,7 @@ import { useGitCommitParentComparison } from './useGitCommitParentComparison.js'
 import type { BusyState, GitContextEvent, GitDiffOptions } from '../workbench/gitWorkbenchTypes.js';
 import { CommitFileDirectoryTree } from '../components/CommitFileDirectoryTree.js';
 import { formatCommitHistoryTime } from './gitHistoryTime.js';
+import { loadGitHistorySelection } from './gitHistorySelection.js';
 import { Select } from '../../../ui/FormControls.js';
 
 const gitHistoryRowHeight = 24;
@@ -23,7 +24,7 @@ const gitHistoryRowHeight = 24;
 export function GitLogSurface(props: {
   /** 仓库预览所属项目。 */
   projectId: string;
-  client: Pick<DashboardClient, 'loadProjectGitRevisionsDiff'>;
+  client: Pick<DashboardClient, 'loadProjectGitCommit' | 'loadProjectGitRevisionsDiff'>;
   zh: boolean;
   historyLoading: boolean;
   historyError: string;
@@ -54,7 +55,11 @@ export function GitLogSurface(props: {
   onOpenDiff: (repository: ProjectGitRepositoryWorkbenchItem, filePath: string, options?: GitDiffOptions) => void;
   onReplay: (repository: ProjectGitRepositoryWorkbenchItem, kind: 'cherry_pick' | 'revert', revision: string, mainline?: number) => void;
 }) {
-  const parentComparison = useGitCommitParentComparison({ projectId: props.projectId, repositoryId: props.selectedRepository?.id, detail: props.commitDetail, client: props.client });
+  const [selection, setSelection] = useState<GitFileSelection & { scope: string }>({ scope: props.selectionScope, selectedPaths: props.selectedCommitHash ? [props.selectedCommitHash] : [], anchor: props.selectedCommitHash || null });
+  const ordered = props.commits.map(item => item.commit.hash);
+  const selectedHashes = selection.scope === props.selectionScope ? pruneGitFileSelection(selection.selectedPaths, ordered) : [];
+  const singleDetail = selectedHashes.length === 1 && props.commitDetail?.commit.hash === selectedHashes[0] ? props.commitDetail : null;
+  const parentComparison = useGitCommitParentComparison({ projectId: props.projectId, repositoryId: props.selectedRepository?.id, detail: singleDetail, client: props.client });
   const detail = parentComparison.detail;
   const selectedFilePath = detail?.files.some(file => file.path === props.selectedFilePath) ? props.selectedFilePath : detail?.files[0]?.path ?? '';
   const parentRevisions: [string, string] | undefined = parentComparison.isMerge && detail ? [parentComparison.parent, detail.commit.hash] : undefined;
@@ -63,10 +68,7 @@ export function GitLogSurface(props: {
     if (parentRevisions) props.onExportComparison(props.selectedRepository, parentRevisions, path);
     else props.onPatchExport(props.selectedRepository, detail.commit.hash, path);
   };
-  const [selection, setSelection] = useState<GitFileSelection & { scope: string }>({ scope: props.selectionScope, selectedPaths: props.selectedCommitHash ? [props.selectedCommitHash] : [], anchor: props.selectedCommitHash || null });
   const focusedByRow = useRef(props.selectedCommitHash); const previousScope = useRef(props.selectionScope);
-  const ordered = props.commits.map(item => item.commit.hash);
-  const selectedHashes = selection.scope === props.selectionScope ? pruneGitFileSelection(selection.selectedPaths, ordered) : [];
   useEffect(() => {
     if (previousScope.current !== props.selectionScope || focusedByRow.current !== props.selectedCommitHash) setSelection({ scope: props.selectionScope, selectedPaths: props.selectedCommitHash ? [props.selectedCommitHash] : [], anchor: props.selectedCommitHash || null });
     previousScope.current = props.selectionScope; focusedByRow.current = props.selectedCommitHash;
@@ -186,7 +188,21 @@ export function GitLogSurface(props: {
       </GitHistoryTable>
       <GitPaneSeparator name="history-preview" label={props.zh ? '调整代码差异与历史高度' : 'Resize diff and history'} target=".project-git-browser-layout" axis="y" initial={44} min={24} max={60} />
       <GitPaneSeparator name="history-inspector" trailingMin={175} label={props.zh ? '调整图谱与提交详情宽度' : 'Resize graph and commit details'} target=".project-git-browser-layout" initial={74} min={62} max={82} />
-      {selectedHashes.length === 2 && props.selectedRepository ? <GitHistoryComparisonInspector key={JSON.stringify([props.selectionScope, ...selectedHashes])} projectId={props.projectId} client={props.client} repository={props.selectedRepository} revisions={[selectedHashes[1]!, selectedHashes[0]!]} zh={props.zh} onOpenDiff={props.onOpenDiff} onExport={props.onExportComparison} onExternal={props.onExternalTool} onHistory={props.onFileHistory} /> : selectedHashes.length > 0 && !props.commitLoading && detail ? (
+      {selectedHashes.length > 1 && props.selectedRepository ? (
+        <GitHistorySelectionInspector
+          key={props.selectionScope}
+          projectId={props.projectId}
+          client={props.client}
+          repository={props.selectedRepository}
+          hashes={selectedHashes}
+          zh={props.zh}
+          onOpenDiff={props.onOpenDiff}
+          onExportComparison={props.onExportComparison}
+          onPatchExport={props.onPatchExport}
+          onExternalTool={props.onExternalTool}
+          onFileHistory={props.onFileHistory}
+        />
+      ) : !props.commitLoading && detail ? (
           <GitHistoryPanels zh={props.zh} info={(
             <section className="project-git-commit-detail">
               <header className="git-history-pane-heading">{props.zh ? '提交信息' : 'Commit information'}</header>
@@ -324,54 +340,120 @@ function GitHistoryPanels(props: { zh: boolean; preview?: ReactNode; files?: Rea
   </>;
 }
 
-function GitHistoryComparisonInspector(props: {
-  projectId: string; client: Pick<DashboardClient, 'loadProjectGitRevisionsDiff'>;
-  repository: ProjectGitRepositoryWorkbenchItem; revisions: [string, string]; zh: boolean;
-  onOpenDiff: (repository: ProjectGitRepositoryWorkbenchItem, path: string, options: { revisions: [string, string] }) => void;
-  onExport: (repository: ProjectGitRepositoryWorkbenchItem, revisions: [string, string], path?: string) => void;
-  onExternal: (request: GitExternalToolRequest) => void;
-  onHistory: (repository: ProjectGitRepositoryWorkbenchItem, path: string, ref: string, view: 'history' | 'blame') => void;
+type CommitSelectionRead =
+  | { key: string; changes: Awaited<ReturnType<typeof loadGitHistorySelection>> }
+  | { key: string; error: unknown };
+
+function GitHistorySelectionInspector(props: Pick<Parameters<typeof GitLogSurface>[0], 'projectId' | 'zh' | 'onOpenDiff' | 'onExportComparison' | 'onPatchExport' | 'onExternalTool' | 'onFileHistory'> & {
+  client: Pick<DashboardClient, 'loadProjectGitCommit'>;
+  repository: ProjectGitRepositoryWorkbenchItem;
+  hashes: string[];
 }) {
-  const [reverse, setReverse] = useState(false); const [reload, setReload] = useState(0); const [selectedPath, setSelectedPath] = useState('');
-  const before = props.revisions[reverse ? 1 : 0]; const after = props.revisions[reverse ? 0 : 1];
-  const readKey = JSON.stringify([props.projectId, props.repository.id, before, after, reload]);
-  const [state, setState] = useState<{ key: string; comparison?: GitRevisionComparison; error?: unknown } | null>(null);
+  const { client, projectId, repository, zh } = props;
+  const repositoryId = repository.id;
+  const hashes = props.hashes.join(' ');
+  const [reload, setReload] = useState(0);
+  const [selectedPath, setSelectedPath] = useState('');
+  const [selectedRevision, setSelectedRevision] = useState('');
+  const readKey = JSON.stringify([projectId, repositoryId, hashes, reload]);
+  const [state, setState] = useState<CommitSelectionRead | null>(null);
   const current = state?.key === readKey ? state : null;
-  const comparison = current?.comparison; const loading = !current;
-  const path = comparison?.files.some(file => file.path === selectedPath) ? selectedPath : comparison?.files[0]?.path ?? '';
+  const changes = current && 'changes' in current ? current.changes : null;
   useEffect(() => {
     const controller = new AbortController();
-    void props.client.loadProjectGitRevisionsDiff(props.projectId, props.repository.id, [before, after], controller.signal)
-      .then(comparison => { if (!controller.signal.aborted) setState({ key: readKey, comparison }); })
-      .catch(error => { if (!controller.signal.aborted) setState({ key: readKey, error }); });
+    const { signal } = controller;
+    void loadGitHistorySelection(hashes.split(' '), hash => client.loadProjectGitCommit(projectId, repositoryId, hash, signal), signal)
+      .then(changes => {
+        if (!signal.aborted) setState({ key: readKey, changes });
+      })
+      .catch(error => {
+        if (signal.aborted) return;
+        setState({ key: readKey, error });
+        controller.abort();
+      });
     return () => controller.abort();
-  }, [props.client, props.projectId, props.repository.id, before, after, readKey]);
-  const selected = comparison?.diff.fileDiffs.filter(file => (file.newPath || file.oldPath) === path) ?? [];
-  const text = (cn: string, en: string) => props.zh ? cn : en;
-  return <GitHistoryPanels zh={props.zh} info={(
-    <section className="project-git-commit-detail git-history-comparison-detail">
-      <strong>{text('所选两个提交的总差异', 'Comparison of selected commits')}</strong>
-      <code title={`${before}\n→ ${after}`}>{before.slice(0, 8)} → {after.slice(0, 8)}</code>
-      <small>{text('比较两个提交的文件快照，不包含工作区或暂存区修改。', 'Compares the two commit trees, excluding index and working tree changes.')}</small>
-      <div className="project-git-commit-actions">
-        <Button size="compact" variant="secondary" onClick={() => setReverse(value => !value)}>{text('交换方向', 'Swap direction')}</Button>
-        <Button size="compact" variant="secondary" disabled={loading} onClick={() => setReload(value => value + 1)}>{text('重新载入', 'Reload')}</Button>
-        <Button size="compact" variant="secondary" disabled={!comparison} onClick={() => comparison && props.onOpenDiff(props.repository, '', { revisions: comparison.revisions })}>{text('打开差异窗口', 'Open diff window')}</Button>
-        <Button size="compact" variant="secondary" disabled={!comparison} onClick={() => comparison && props.onExport(props.repository, comparison.revisions)}>{text('导出比较补丁…', 'Export comparison patch…')}</Button>
-      </div>
-      {loading ? <p role="status">{text('正在比较所选提交…', 'Comparing selected commits…')}</p> : current?.error ? <VisibleApplicationError error={current.error} language={props.zh ? 'zh-CN' : 'en'} /> : null}
+  }, [client, projectId, repositoryId, hashes, readKey]);
+
+  const path = changes?.filesByPath.has(selectedPath) ? selectedPath : changes?.files[0]?.path ?? '';
+  const versions = changes?.filesByPath.get(path)?.changes ?? [];
+  const active = versions.find(({ commit }) => commit.hash === selectedRevision) ?? versions[0];
+  const fileTarget = (path: string) => {
+    const versions = changes?.filesByPath.get(path)?.changes;
+    const change = versions?.find(({ commit }) => commit.hash === selectedRevision) ?? versions?.[0];
+    if (!change) return null;
+    const hash = change.commit.hash;
+    const parent = change.diff.comparisonParent;
+    const revisions: [string, string] | undefined = parent ? [parent, hash] : undefined;
+    return { hash, revisions, options: revisions ? { revisions } : { commitHash: hash } };
+  };
+  const text = (cn: string, en: string) => zh ? cn : en;
+  const emptyMessage = !current
+    ? text('正在读取所选提交…', 'Loading selected commits…')
+    : !changes
+      ? text('所选提交未能完整读取，请查看详情并重试。', 'The selected commits could not be loaded completely. Review the details and retry.')
+      : !changes.files.length
+        ? text('所选提交没有文件变更。', 'The selected commits have no file changes.')
+        : undefined;
+
+  return <GitHistoryPanels zh={zh} info={(
+    <section className="project-git-commit-detail git-history-selection-detail">
+      <header className="git-history-pane-heading">{text('提交信息', 'Commit information')}</header>
+      <strong>{text(`所选 ${props.hashes.length} 个提交`, `${props.hashes.length} selected commits`)}</strong>
+      {current && 'error' in current ? (
+        <>
+          <VisibleApplicationError error={current.error} language={zh ? 'zh-CN' : 'en'} />
+          <Button size="compact" variant="secondary" onClick={() => setReload(value => value + 1)}>{text('重试', 'Retry')}</Button>
+        </>
+      ) : null}
+      {active ? (
+        <>
+          <small>{text('文件增删行数按所选提交累加。', 'File line counts are summed across the selected commits.')}</small>
+          {versions.length > 1 ? (
+            <Select
+              density="compact"
+              ariaLabel={text('该文件的提交', 'Commit for this file')}
+              value={active.commit.hash}
+              onChange={setSelectedRevision}
+              options={versions.map(({ commit }) => ({ value: commit.hash, label: `${commit.shortHash} · ${commit.subject}` }))}
+            />
+          ) : <strong>{active.commit.subject}</strong>}
+          <small>{active.commit.shortHash} · {active.commit.author} · {new Date(active.commit.authoredAt).toLocaleString()}</small>
+        </>
+      ) : null}
     </section>
   )} files={(
     <section className="project-git-changed-files">
-      <header><strong>{text(`变更文件 (${comparison?.files.length ?? '…'})`, `Changed files (${comparison?.files.length ?? '…'})`)}</strong></header>
-      {comparison ? <CommitFileDirectoryTree zh={props.zh} files={comparison.files} fileDiffs={comparison.diff.fileDiffs} selectedPath={path} onSelect={setSelectedPath}
-        onOpen={path => props.onOpenDiff(props.repository, path, { revisions: comparison.revisions })}
-        onExport={path => props.onExport(props.repository, comparison.revisions, path)}
-        onExternal={path => props.onExternal({ repository: props.repository, input: { mode: 'diff', paths: [path], revisions: comparison.revisions } })}
-        onHistory={(path, view) => props.onHistory(props.repository, path, comparison.revisions[1], view)} /> : null}
+      <header><strong>{text('变更文件', 'Changed files')}{changes ? ` (${changes.files.length})` : ''}</strong></header>
+      {changes ? (
+        <CommitFileDirectoryTree
+          zh={zh}
+          files={changes.files}
+          fileDiffs={changes.fileDiffs}
+          selectedPath={path}
+          onSelect={setSelectedPath}
+          onOpen={path => {
+            const target = fileTarget(path);
+            if (target) props.onOpenDiff(repository, path, target.options);
+          }}
+          onExport={path => {
+            const target = fileTarget(path);
+            if (!target) return;
+            if (target.revisions) props.onExportComparison(repository, target.revisions, path);
+            else props.onPatchExport(repository, target.hash, path);
+          }}
+          onExternal={path => {
+            const target = fileTarget(path);
+            if (target) props.onExternalTool({ repository, input: { mode: 'diff', paths: [path], ...target.options } });
+          }}
+          onHistory={(path, view) => {
+            const target = fileTarget(path);
+            if (target) props.onFileHistory(repository, path, target.hash, view);
+          }}
+        />
+      ) : null}
     </section>
   )} preview={(
-    <SideBySideDiff diff={comparison ? { ...comparison.diff, files: path ? [path] : comparison.diff.files, fileDiffs: selected } : null} zh={props.zh} title={path} fill emptyMessage={loading ? text('正在比较所选提交…', 'Comparing selected commits…') : current?.error ? text('所选提交未能完整比较，请查看详情或重新载入。', 'The commits could not be compared completely. Review the details or reload.') : comparison && !comparison.files.length ? text('两个提交的文件快照相同。', 'The two commits have identical file trees.') : undefined} />
+    <SideBySideDiff key={active?.commit.hash} diff={active?.diff ?? null} zh={zh} title={path} fill emptyMessage={emptyMessage} />
   )} />;
 }
 

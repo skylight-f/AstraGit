@@ -1,4 +1,5 @@
 import { repositoryColor } from './repositoryColor.js';
+import { formatGitDivergence } from './gitDivergence.js';
 import { CaretRightIcon as CaretRight } from '@phosphor-icons/react/dist/csr/CaretRight';
 import { FolderIcon as Folder } from '@phosphor-icons/react/dist/csr/Folder';
 import type { ProjectGitRepositoryWorkbenchItem } from '../../../api/apiClient.js';
@@ -34,7 +35,7 @@ export function RepositoryNavigationTree(props: {
   const render = (node: Node): React.ReactNode => {
     const { repository, submodule } = node;
     const snapshot = repository?.snapshot;
-    const relation = !snapshot
+    const trackingStatus = !snapshot
       ? submodule?.initialized ? (props.zh ? '未载入' : 'Not loaded') : (props.zh ? '未初始化' : 'Not initialized')
       : snapshot.detached
         ? props.zh
@@ -44,11 +45,13 @@ export function RepositoryNavigationTree(props: {
           ? props.zh
             ? '未跟踪'
             : 'No upstream'
-          : snapshot.ahead || snapshot.behind
-            ? [snapshot.ahead ? `↑${snapshot.ahead}` : '', snapshot.behind ? `↓${snapshot.behind}` : ''].filter(Boolean).join(' ')
-            : props.zh
-              ? '已同步'
-              : 'Synced';
+          : null;
+    const divergence = snapshot?.upstream && !snapshot.detached ? formatGitDivergence(snapshot, props.zh) : null;
+    const badge = divergence?.text ?? trackingStatus;
+    const trackingLabel = divergence?.label ?? trackingStatus;
+    const title = repository && snapshot
+      ? `${repository.name} · ${repository.relativePath}\n${snapshot.branch} → ${snapshot.upstream ?? (props.zh ? '未设置远程跟踪分支' : 'No upstream')}`
+      : node.path.slice(1);
     const target: GitContextTarget | null = submodule
       ? { kind: 'submodule', repositoryId: submodule.repositoryId, ref: submodule.path }
       : repository ? { kind: 'repository', repositoryId: repository.id, ref: repository.name } : null;
@@ -68,18 +71,18 @@ export function RepositoryNavigationTree(props: {
           aria-haspopup={repository ? undefined : 'menu'}
           onClick={event => { if (repository) props.onSelect(repository.id); else openMenu(event); }}
           onKeyDown={event => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) openMenu(event); }}
-          title={repository && snapshot
-            ? `${repository.name} · ${repository.relativePath}\n${snapshot.branch} → ${snapshot.upstream ?? (props.zh ? '未设置远程跟踪分支' : 'No upstream')}\n${relation}`
-            : `${node.path.slice(1)}\n${relation}`}
+          title={trackingLabel ? `${title}\n${trackingLabel}` : title}
         >
           <span className="project-git-navigation-repository-color" style={{ backgroundColor: repository ? repositoryColor(repository.id) : 'var(--base-product-muted)' }} aria-hidden="true" />
           <span className="project-git-navigation-repository-label">
             <strong>{node.name}</strong>
             {snapshot ? <small title={snapshot.detached ? snapshot.headSha : snapshot.branch}>{snapshot.detached ? snapshot.headSha.slice(0, 7) : snapshot.branch}</small> : null}
           </span>
-          <span className="git-tracking-badge" aria-label={relation}>
-            {relation}
-          </span>
+          {badge ? (
+            <span className={divergence ? 'git-tracking-badge is-diverged' : 'git-tracking-badge'} aria-label={divergence?.label}>
+              {badge}
+            </span>
+          ) : null}
         </button>
       ) : null;
     if (!node.children.size) return <div key={node.path}>{row}</div>;

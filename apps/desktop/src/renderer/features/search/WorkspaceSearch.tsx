@@ -24,6 +24,8 @@ export function WorkspaceSearch(props: { client: Pick<DashboardClient, 'loadProj
   const results = useMemo(() => searchWorkspace(props.projects, snapshot, query), [props.projects, snapshot, query]);
   const currentIndex = Math.min(selected, Math.max(0, results.length - 1));
   const label = props.zh ? '搜索项目、仓库或变更文件' : 'Search projects, repositories or changed files';
+  const status = selecting ? (props.zh ? '正在定位…' : 'Opening…')
+    : loading ? (props.zh ? '正在刷新当前项目…' : 'Refreshing current project…') : '';
   useEffect(() => { setQuery(''); setSelected(0); }, [projectId]);
   useEffect(() => { if (props.disabled) setOpen(false); }, [props.disabled]);
   useEffect(() => {
@@ -71,19 +73,23 @@ export function WorkspaceSearch(props: { client: Pick<DashboardClient, 'loadProj
       }} />
     <kbd aria-hidden="true">{props.mac ? '⌘ K' : 'Ctrl K'}</kbd>
     {open ? <div className="gitapp-search-popover">
-      <div className="gitapp-search-status" role="status">{loading ? (props.zh ? '正在刷新当前项目…' : 'Refreshing current project…') : selecting ? (props.zh ? '正在定位…' : 'Opening…') : props.zh ? '项目 · 当前项目的仓库与变更文件' : 'Projects · Repositories and changed files in this project'}</div>
-      {error ? <div className="gitapp-search-status" role="alert">{props.zh ? '读取或定位失败，请重试。' : 'Could not load or open the result. Try again.'} <button type="button" onClick={() => setRetry(value => value + 1)}>{props.zh ? '重试' : 'Retry'}</button></div> : null}
       <div id={listId} role="listbox" aria-label={label} aria-busy={loading || selecting}>
         {results.map((result, index) => {
           const kind = result.destination.kind;
           const badge = kind === 'project' ? (props.zh ? '项目' : 'Project') : kind === 'repository' ? (props.zh ? '仓库' : 'Repository') : result.destination.kind === 'file' && result.destination.stage === 'staged' ? (props.zh ? '已暂存' : 'Staged') : props.zh ? '未暂存' : 'Unstaged';
           return <div id={`${listId}-${index}`} key={result.id} role="option" aria-selected={index === currentIndex} data-search-index={index} onPointerDown={event => event.preventDefault()} onClick={() => void choose(result)}>
             {kind === 'project' ? <FolderOpen aria-hidden="true" /> : kind === 'repository' ? <GitBranch aria-hidden="true" /> : <File aria-hidden="true" />}
-            <span><strong>{result.title}</strong><small>{result.detail}</small></span><em>{badge}</em>
+            <span>
+              <strong title={result.title}>{result.title}</strong>
+              <small title={result.detail}>{result.detail}</small>
+            </span>
+            <em>{badge}</em>
           </div>;
         })}
       </div>
-      {!results.length && !loading ? <p className="gitapp-search-status">{props.zh ? '没有匹配结果。' : 'No matches.'}</p> : null}
+      <div className="gitapp-search-status" role="status">{status}</div>
+      {error ? <div className="gitapp-search-status" role="alert">{props.zh ? '读取或定位失败，请重试。' : 'Could not load or open the result. Try again.'} <button type="button" onClick={() => setRetry(value => value + 1)}>{props.zh ? '重试' : 'Retry'}</button></div> : null}
+      {!results.length && !loading && !error ? <p className="gitapp-search-status">{props.zh ? '没有匹配结果。' : 'No matches.'}</p> : null}
     </div> : null}
   </div>;
 }

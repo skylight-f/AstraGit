@@ -35,8 +35,9 @@
   background: var(--base-product-line);
   color: var(--base-product-text);
 }
-.astragit-text-diff.is-side-by-side {
-  grid-template-columns: minmax(0, var(--base-git-diff-columns, 50%)) 8px minmax(0, 1fr);
+.astragit-text-diff.is-side-by-side,
+.project-git-diff-side-by-side > .project-git-diff-side-head {
+  grid-template-columns: minmax(0, var(--base-git-diff-columns, 50%)) var(--base-divider-width) minmax(0, 1fr);
 }
 .astragit-text-diff > .astragit-diff-pane.is-right {
   grid-column: 3;
@@ -46,10 +47,13 @@
   overflow: visible;
   margin-inline-end: var(--base-git-diff-scrollbar, 0px);
 }
-.project-git-diff-side-by-side > .project-git-diff-side-head {
-  grid-template-columns: minmax(0, var(--base-git-diff-columns, 50%)) 8px minmax(0, 1fr);
+.project-git-diff-side-by-side > :is(.project-git-diff-side-head, .project-git-diff-hunks) {
+  margin-inline-end: calc(-1 * var(--base-git-diff-scrollbar, 0px));
 }
-.project-git-diff-side-head > div {
+.project-git-diff-side-by-side > .project-git-diff-side-head {
+  padding-inline-end: var(--base-git-diff-scrollbar, 0px);
+}
+.project-git-diff-side-head > .project-git-diff-side-label {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -58,7 +62,6 @@
   color: var(--base-product-muted);
   font-size: 12px;
 }
-.project-git-diff-side-head > div + div { grid-column: 3; }
 .project-git-diff-side-head strong { flex: none; font-weight: 620; }
 .project-git-diff-side-head code {
   min-inline-size: 0;
@@ -78,18 +81,22 @@
 .project-git-diff-preview > header > span.project-git-diff-stat { background: color-mix(in srgb, var(--base-git-addition) 9%, transparent); }
 .project-git-diff-preview > header > em.project-git-diff-stat { background: color-mix(in srgb, var(--base-git-deletion) 9%, transparent); }
 .project-git-diff-hunks {
-  margin-block-start: var(--base-space-2);
-  margin-inline-end: calc(-1 * var(--base-git-diff-scrollbar, 0px));
   scroll-padding-block-start: 40px;
   outline-offset: -2px;
 }
-.project-git-diff-side-by-side > .git-separator-diff-columns {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: var(--base-git-diff-columns, 50%);
-  background: transparent;
-  /* Keep the complete divider draggable across hunk headers as well as code. */
-  z-index: 4;
+.project-git-diff-side-head > .git-separator-diff-columns {
+  width: auto;
+  padding-block: var(--base-space-1);
+  background: var(--base-product-line) content-box;
+}
+.project-git-diff-side-head > .git-separator-diff-columns::before {
+  inset-inline: calc(-1 * var(--base-space-2));
+}
+.project-git-diff-side-head > .git-separator-diff-columns::after {
+  content: none;
+}
+.project-git-diff-side-head > .git-separator-diff-columns:is(:hover, :focus-visible, [data-dragging]) {
+  background-color: var(--base-product-accent);
 }
 .project-git-diff-hunk-header {
   position: sticky;
@@ -107,6 +114,9 @@
 .gitapp-shell .project-git-diff-hunk-header {
   background: var(--base-shell-chrome);
   border-block: 1px solid var(--base-workspace-divider);
+}
+.gitapp-shell .project-git-diff-hunks > .project-git-diff-hunk:first-child > .project-git-diff-hunk-header {
+  border-block-start: 0;
 }
 .gitapp-shell .project-git-diff-hunks > .project-git-diff-hunk {
   border-block-end: 1px solid var(--base-workspace-divider);

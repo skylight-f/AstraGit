@@ -2,6 +2,54 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { alignedDiffRows, replacementHighlight } from '../apps/desktop/src/renderer/features/git/diff/gitDiffRows.ts';
 import { gitDiffFileVersions, gitUnstagedDiffPreview } from '../apps/desktop/src/renderer/features/git/diff/gitDiffFeedback.ts';
+import { loadGitHistorySelection } from '../apps/desktop/src/renderer/features/git/history/gitHistorySelection.ts';
+
+test('selected history includes files from every commit and preserves each patch and comparison parent', async () => {
+  const sharedPath = 'src/route.ts';
+  const rename = { oldPath: 'src/old-route.ts', newPath: sharedPath, changeType: 'renamed' };
+  const edit = { oldPath: sharedPath, newPath: sharedPath, changeType: 'modified' };
+  const removed = { oldPath: 'legacy.ts', newPath: '', changeType: 'deleted' };
+  const edits = { path: sharedPath, additions: 3, deletions: 1 };
+  const details = {
+    newest: { commit: { hash: 'newest' }, files: [edits], diff: { fileDiffs: [edit] } },
+    merge: {
+      commit: { hash: 'merge' },
+      files: [{ path: sharedPath, originalPath: rename.oldPath, additions: 1, deletions: 0 }, { path: 'legacy.ts', additions: 0, deletions: 8 }],
+      diff: { fileDiffs: [rename, removed], comparisonParent: 'merge-parent' },
+    },
+    oldest: {
+      commit: { hash: 'oldest' },
+      files: [{ path: 'only-in-oldest.ts', additions: 405, deletions: 0 }],
+      diff: { fileDiffs: [], unavailableReason: 'too_large' },
+    },
+  };
+  const selection = await loadGitHistorySelection(['newest', 'merge', 'oldest'], async (hash) => details[hash], new AbortController().signal);
+  assert.deepEqual(selection.files, [
+    { path: sharedPath, additions: 4, deletions: 1 },
+    { path: 'legacy.ts', additions: 0, deletions: 8 },
+    { path: 'only-in-oldest.ts', additions: 405, deletions: 0 },
+  ]);
+  assert.equal(edits.additions, 3);
+  const versions = selection.filesByPath.get(sharedPath).changes;
+  assert.deepEqual(versions.map(change => change.commit.hash), ['newest', 'merge']);
+  assert.equal(versions[0].diff.fileDiffs[0], edit);
+  assert.equal(versions[1].diff.fileDiffs[0], rename);
+  assert.equal(versions[1].diff.comparisonParent, 'merge-parent');
+  assert.equal(selection.filesByPath.get('legacy.ts').changes[0].diff.fileDiffs[0], removed);
+  assert.equal(selection.filesByPath.get('only-in-oldest.ts').changes[0].diff.unavailableReason, 'too_large');
+});
+
+test('cancelling a history selection prevents later batches from loading', async () => {
+  const controller = new AbortController();
+  const started = [];
+  const result = loadGitHistorySelection(['a', 'b', 'c', 'd', 'e'], async (hash) => {
+    started.push(hash);
+    if (hash === 'd') controller.abort();
+    return { commit: { hash }, files: [], diff: { fileDiffs: [] } };
+  }, controller.signal);
+  await assert.rejects(result, { name: 'AbortError' });
+  assert.deepEqual(started, ['a', 'b', 'c', 'd']);
+});
 
 test('the unstaged preview lists untracked additions alongside tracked changes and excludes staged versions', () => {
   const staged = { oldPath: 'original', newPath: 'renamed', changeType: 'renamed', stage: 'staged' };

@@ -384,7 +384,7 @@
 }
 /* Keep both user-sized columns and a readable preview reachable on narrow windows. */
 .project-git-browser-layout[data-view='changes'] {
-  --base-git-content-min: calc(var(--base-git-files, 300px) + 8px + 240px + 2 * var(--base-border-width));
+  --base-git-content-min: calc(var(--base-git-files, 300px) + var(--base-divider-width) + 240px + 2 * var(--base-border-width));
 }
 .project-git-browser-layout[data-view='stash']:has(.project-git-stash-diff-layout) {
   --base-git-content-min: calc(var(--base-git-stash-files, 280px) + 8px + 240px + 2 * var(--base-border-width));
@@ -392,7 +392,6 @@
 .gitapp-shell.macos-ai-app.zeus-shell .project-git-browser-layout:is([data-view='changes'], [data-view='ignored']) {
   & .project-git-change-tree {
     background: var(--base-shell-reading-surface);
-    border-inline-end: 1px solid var(--base-workspace-divider);
   }
 
   & .project-git-stage-panel > header {
@@ -412,9 +411,26 @@
     border-block-start: 1px solid var(--base-workspace-divider);
   }
 }
+.gitapp-shell.macos-ai-app.zeus-shell .project-git-browser-layout[data-view='ignored'] .project-git-change-tree {
+  border-inline-end: 1px solid var(--base-workspace-divider);
+}
 
 .macos-ai-app.zeus-shell .project-git-browser-layout[data-view='changes'] > .project-git-browser-content {
   container: git-changes / inline-size;
+}
+.project-git-changes-layout > .git-separator-files.is-x::before {
+  inset-inline: -7px;
+}
+.project-git-changes-layout > .git-separator-files::after {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--base-product-accent, var(--base-brand-primary));
+  box-shadow: none;
+  opacity: 0;
+}
+.project-git-changes-layout > .git-separator-files:is(:hover:not([aria-disabled='true']), :focus-visible, [data-dragging])::after {
+  opacity: 1;
 }
 @container git-changes (min-width: 860px) {
   .macos-ai-app.zeus-shell .project-git-browser-layout[data-view='changes'] .project-git-changes-layout {
@@ -592,6 +608,9 @@
   color: var(--base-product-text);
   border-radius: var(--base-control-radius);
 }
+.macos-ai-app.zeus-shell .project-git-workbench .project-git-navigator .project-git-navigation-repository {
+  min-block-size: var(--base-control-compact-height);
+}
 .macos-ai-app.zeus-shell .project-git-workbench .project-git-navigator button[aria-current='true'] {
   color: var(--base-shell-brand-ink);
 }
@@ -689,6 +708,10 @@
 }
 .macos-ai-app .project-git-commit-row:focus-visible {
   outline-offset: -2px;
+}
+.macos-ai-app .project-git-commit-row.is-current:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 .macos-ai-app.zeus-shell .project-git-workbench .project-git-commit-subject {
   display: flex;
@@ -1058,7 +1081,7 @@
 .git-branch-destinations dd { display: grid; gap: 4px; margin: 0; }
 .git-branch-destinations code, .git-branch-destinations > small { color: var(--base-product-muted); font-size: 12px; overflow-wrap: anywhere; }
 .git-history-selection-tools { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:8px 12px; font-size:12px; color:var(--base-product-muted); }
-.git-history-comparison-detail > code { display:block; margin-block:8px; overflow-wrap:anywhere; font-size:12px; }
+.git-history-selection-detail > .zeus-form-select { min-inline-size: 0; }
 .project-git-commit-row.is-selected:not(.is-current) { background:var(--base-product-selected); }
 .git-merge-parent-selection { display:grid; gap:8px; min-width:0; }
 .git-merge-parent-selection label { display:grid; gap:8px; color:var(--base-product-muted); font-size:12px; }

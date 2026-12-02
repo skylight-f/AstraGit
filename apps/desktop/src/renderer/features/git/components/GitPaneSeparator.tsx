@@ -94,7 +94,8 @@ export function GitPaneSeparator(props: { name: string; label: string; axis?: 'x
       host.style.setProperty(property, `${Math.min(intended, rect.width - remaining)}px`);
     }
     const offset = rect.left - dock.getBoundingClientRect().left + (owner === host ? 0 : owner.scrollLeft);
-    dock.style.setProperty(reviewRoom, `${offset + intended + props.trailingMin + 8}px`);
+    const separatorWidth = element.current?.offsetWidth ?? 8;
+    dock.style.setProperty(reviewRoom, `${offset + intended + props.trailingMin + separatorWidth}px`);
   };
   const apply = (next: number, save = false, preservePreference = false) => {
     const limit = fixedWidth && start.current ? Math.max(maximum, start.current.value) : maximum;

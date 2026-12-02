@@ -22,8 +22,8 @@ export function CommitFileDirectoryTree(props: { zh: boolean; files: ProjectGitC
   return (
     <div className="project-git-commit-file-tree">
       {menu ? <GitContextMenu {...menu} title={menu.path} onClose={() => setMenu(null)} onError={reason => reportApplicationError(reason, { language: props.zh ? 'zh-CN' : 'en' })} items={[...(menu.external ? [{ label: props.zh ? '使用外部工具比较…' : 'Compare with external tool…', run: menu.external }] : []), { label: props.zh ? '文件历史…' : 'File history…', run: () => menu.open(menu.path, 'history') }, { label: props.zh ? '代码归属…' : 'Blame…', run: () => menu.open(menu.path, 'blame') }, ...(menu.export ? [{ label: props.zh ? '导出此文件补丁…' : 'Export file as patch…', run: menu.export }] : [])]} /> : null}
-      {Array.from(tree.children.values()).map((node) => (
-        <CommitFileTreeEntry key={node.path} node={node} depth={0} {...props} onMenu={(path, event) => { event.preventDefault(); event.stopPropagation(); if (!props.onHistory) return; const box = event.currentTarget.getBoundingClientRect(); setMenu({ path, open: props.onHistory, external: props.onExternal ? () => props.onExternal!(path) : undefined, export: props.onExport ? () => props.onExport!(path) : undefined, x: 'clientX' in event ? event.clientX : box.left, y: 'clientY' in event ? event.clientY : box.bottom }); }} />
+      {Array.from(tree.children).map(([key, node]) => (
+        <CommitFileTreeEntry key={key} node={node} depth={0} {...props} onMenu={(path, event) => { event.preventDefault(); event.stopPropagation(); if (!props.onHistory) return; const box = event.currentTarget.getBoundingClientRect(); setMenu({ path, open: props.onHistory, external: props.onExternal ? () => props.onExternal!(path) : undefined, export: props.onExport ? () => props.onExport!(path) : undefined, x: 'clientX' in event ? event.clientX : box.left, y: 'clientY' in event ? event.clientY : box.bottom }); }} />
       ))}
     </div>
   );
@@ -38,8 +38,8 @@ function CommitFileTreeEntry(props: Parameters<typeof CommitFileDirectoryTree>[0
           <Folder weight="duotone" aria-hidden="true" />
           <span>{props.node.name}</span>
         </summary>
-        {Array.from(props.node.children.values()).map((child) => (
-          <CommitFileTreeEntry key={child.path} {...props} node={child} depth={props.depth + 1} />
+        {Array.from(props.node.children).map(([key, child]) => (
+          <CommitFileTreeEntry key={key} {...props} node={child} depth={props.depth + 1} />
         ))}
       </details>
     );
@@ -84,13 +84,15 @@ function buildCommitFileTree(files: ProjectGitCommitDetail['files'], fileDiffs: 
     let current = root;
     const parts = file.path.split('/').filter(Boolean);
     parts.forEach((part, index) => {
-      const path = parts.slice(0, index + 1).join('/');
-      const next: CommitFileTreeNode = current.children.get(part) ?? { name: part, path, children: new Map() };
-      if (index === parts.length - 1) {
+      const isFile = index === parts.length - 1;
+      // Across commits, a path can appear both as a file and as a directory.
+      const key = isFile ? part : `${part}/`;
+      const next: CommitFileTreeNode = current.children.get(key) ?? { name: part, path: parts.slice(0, index + 1).join('/'), children: new Map() };
+      if (isFile) {
         next.stats = file;
         next.diff = diffByPath.get(file.path);
       }
-      current.children.set(part, next);
+      current.children.set(key, next);
       current = next;
     });
   }

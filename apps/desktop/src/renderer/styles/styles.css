@@ -3592,7 +3592,7 @@ a {
   text-align: left;
   width: 100%;
 }
-.project-git-commit-row:hover:not(:disabled):not([aria-disabled='true']) {
+.project-git-commit-row:hover:not(:disabled, [aria-disabled='true'], .is-selected) {
   background: var(--base-source-list-hover);
 }
 .project-git-commit-row.is-current {
@@ -5057,7 +5057,6 @@ a {
   border-bottom: 0;
   display: grid;
   flex: 0 0 32px;
-  grid-template-columns: minmax(0, var(--base-git-diff-columns, 50%)) 8px minmax(0, 1fr);
 }
 .project-git-diff-hunks {
   background: var(--base-page-background, #f7f8fa);
