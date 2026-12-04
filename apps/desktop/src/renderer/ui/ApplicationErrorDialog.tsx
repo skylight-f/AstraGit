@@ -131,14 +131,14 @@ export function formatVisibleApplicationError(error: unknown, language: Applicat
 }
 
 /** 行内提示直接说明原因，用户可主动打开已有详情窗口。 */
-export function VisibleApplicationError(props: { error: unknown; language?: ApplicationErrorLanguage; className?: string }) {
+export function VisibleApplicationError(props: { error: unknown; language?: ApplicationErrorLanguage; className?: string; action?: ApplicationErrorOptions['action'] }) {
   const language = props.language ?? 'zh-CN';
   const explanation = describeUserFacingError(props.error, language);
   return (
     <span className={props.className}>
       <span data-zeus-selectable="text">{explanation.message}</span>
       {explanation.details ? (
-        <button type="button" className="application-error-details-link" onClick={() => reportApplicationError(props.error, { language, showDetails: true })}>
+        <button type="button" className="application-error-details-link" onClick={() => reportApplicationError(props.error, { language, showDetails: true, action: props.action })}>
           {language === 'zh-CN' ? '错误详情' : 'Error details'}
         </button>
       ) : null}

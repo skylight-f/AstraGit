@@ -13,7 +13,7 @@ import { gitTrackingNeedsReview } from './GitStopTrackingDialog.js';
 import type { ExecutionOutcome } from '../workbench/gitWorkbenchTypes.js';
 
 export function GitIgnoredFiles(props: {
-  projectId: string; repository: ProjectGitRepositoryWorkbenchItem; client: Pick<DashboardClient, 'loadProjectGitIgnoredFiles'>; zh: boolean; query: string; busy: boolean;
+  projectId: string; repository: ProjectGitRepositoryWorkbenchItem; client: Pick<DashboardClient, 'loadProjectGitIgnoredFiles'>; zh: boolean; query: string; busy: boolean; ssh?: boolean;
   onOpenFile: (path: string, intent: 'open' | 'reveal' | 'edit-ignore-rule') => Promise<void>;
   onOpenChanges: () => void;
   onExecute: (repository: ProjectGitRepositoryWorkbenchItem, action: ProjectGitAction, label: string) => Promise<{ outcome: ExecutionOutcome; error?: unknown }>;
@@ -28,6 +28,10 @@ export function GitIgnoredFiles(props: {
   const [review, setReview] = useState<GitIgnoredItem[] | null>(null); const [reviewError, setReviewError] = useState<unknown>(null); const [reviewRequired, setReviewRequired] = useState(false);
   const request = useRef<AbortController | null>(null); const scope = useRef(''); const alive = useRef(true); const submitting = useRef(false);
   const text = (cn: string, en: string) => props.zh ? cn : en;
+  const copyRemotePath = text('复制远程路径', 'Copy remote path');
+  const openLabel = props.ssh ? copyRemotePath : text('使用默认应用打开', 'Open with default app');
+  const revealLabel = props.ssh ? copyRemotePath : text('在 Finder 中定位', 'Reveal in Finder');
+  const ruleLabel = props.ssh ? text('复制远程规则文件路径', 'Copy remote rule file path') : text('编辑匹配规则…', 'Edit matching rule…');
   const key = JSON.stringify([prefix, props.query]);
   const revision = JSON.stringify([props.repository.snapshot.headSha, props.repository.snapshot.indexFingerprint, props.repository.snapshot.fileStatuses]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; request.current?.abort(); }; }, []);
@@ -90,12 +94,20 @@ export function GitIgnoredFiles(props: {
         {page?.hasMore ? <Button variant="secondary" disabled={!ready} busy={loadingMore} onClick={() => void more()}>{text('加载更多', 'Load more')}</Button> : null}
       </div>
       <GitPaneSeparator name="ignored-list" label={text('调整忽略文件列表与规则详情高度', 'Resize ignored list and rule details')} axis="y" initial={76} min={30} max={88} />
-      <aside className="git-ignored-detail">{focused ? <><strong>{focused.path}</strong><dl><dt>{text('匹配规则', 'Matching rule')}</dt><dd><code>{focused.rule.pattern}</code></dd><dt>{text('规则来源', 'Rule source')}</dt><dd>{focused.rule.source}:{focused.rule.line}</dd></dl><div><Button variant="secondary" size="compact" disabled={!ready} onClick={() => void props.onOpenFile(focused.path, 'edit-ignore-rule')}>{text('编辑匹配规则…', 'Edit matching rule…')}</Button><Button variant="secondary" size="compact" disabled={!ready} onClick={() => void props.onOpenFile(focused.path, 'reveal')}>{text('在 Finder 中定位', 'Reveal in Finder')}</Button>{focused.directory ? <Button size="compact" disabled={!ready} onClick={() => enter(focused)}>{text('进入目录', 'Browse directory')}</Button> : <Button size="compact" disabled={!ready} onClick={() => void props.onOpenFile(focused.path, 'open')}>{text('使用默认应用打开', 'Open with default app')}</Button>}</div></> : <p>{text('选择一项查看忽略规则及来源。', 'Select an item to inspect its ignore rule and source.')}</p>}</aside>
+      <aside className="git-ignored-detail">{focused ? <>
+        <strong>{focused.path}</strong>
+        <dl><dt>{text('匹配规则', 'Matching rule')}</dt><dd><code>{focused.rule.pattern}</code></dd><dt>{text('规则来源', 'Rule source')}</dt><dd>{focused.rule.source}:{focused.rule.line}</dd></dl>
+        <div>
+          <Button variant="secondary" size="compact" disabled={!ready} onClick={() => void props.onOpenFile(focused.path, 'edit-ignore-rule')}>{ruleLabel}</Button>
+          {!props.ssh || focused.directory ? <Button variant="secondary" size="compact" disabled={!ready} onClick={() => void props.onOpenFile(focused.path, 'reveal')}>{revealLabel}</Button> : null}
+          {focused.directory ? <Button size="compact" disabled={!ready} onClick={() => enter(focused)}>{text('进入目录', 'Browse directory')}</Button> : <Button size="compact" disabled={!ready} onClick={() => void props.onOpenFile(focused.path, 'open')}>{openLabel}</Button>}
+        </div>
+      </> : <p>{text('选择一项查看忽略规则及来源。', 'Select an item to inspect its ignore rule and source.')}</p>}</aside>
     </div>
     {menu ? <GitContextMenu x={menu.x} y={menu.y} title={menu.item.path} onClose={() => setMenu(null)} onError={setError} items={[
-      ...(menu.item.directory ? [{ label: text('进入目录', 'Browse directory'), run: () => enter(menu.item) }] : [{ label: text('使用默认应用打开', 'Open with default app'), run: () => props.onOpenFile(menu.item.path, 'open') }]),
-      { label: text('在 Finder 中定位', 'Reveal in Finder'), run: () => props.onOpenFile(menu.item.path, 'reveal') },
-      { label: text('编辑匹配规则…', 'Edit matching rule…'), run: () => props.onOpenFile(menu.item.path, 'edit-ignore-rule') },
+      ...(menu.item.directory ? [{ label: text('进入目录', 'Browse directory'), run: () => enter(menu.item) }] : [{ label: openLabel, run: () => props.onOpenFile(menu.item.path, 'open') }]),
+      ...(!props.ssh || menu.item.directory ? [{ label: revealLabel, run: () => props.onOpenFile(menu.item.path, 'reveal') }] : []),
+      { label: ruleLabel, run: () => props.onOpenFile(menu.item.path, 'edit-ignore-rule') },
       { label: text(`强制暂存所选 (${menu.paths.length})…`, `Force stage selected (${menu.paths.length})…`), disabled: props.busy || !ready, run: () => reviewPaths(menu.paths) },
     ]} /> : null}
     {review ? <GitOperationDialog className="project-git-menu-action-dialog git-force-ignored-dialog" role="alertdialog" aria-label={text('强制暂存已忽略项', 'Force stage ignored items')} onDismiss={() => setReview(null)} dismissDisabled={props.busy}><header><strong>{text('强制暂存已忽略项', 'Force stage ignored items')}</strong></header><p>{text('将所选内容加入暂存区，忽略规则保留；不会自动提交。', 'Add the selected contents to the index, keeping ignore rules. No commit is created.')}</p><ul>{review.map(item => <li key={item.path}>{item.path}</li>)}</ul>{review.some(item => item.directory) ? <p>{text('目录操作也会暂存其中已跟踪文件的更改；内嵌仓库按 Git 原生目录规则处理。请先核对文件状态。', 'Directories also stage changes to tracked files inside them. Embedded repositories follow Git’s native directory behavior. Review File Status first.')}</p> : null}{reviewError ? <VisibleApplicationError error={reviewError} language={props.zh ? 'zh-CN' : 'en'} /> : null}{reviewRequired ? <p role="alert">{text('请取消并刷新核对当前状态，不能直接重复执行。', 'Cancel and refresh to verify the current state before trying again.')}</p> : null}<footer><Button variant="secondary" disabled={props.busy} onClick={() => { setReview(null); props.onOpenChanges(); }}>{text('查看文件状态', 'View File Status')}</Button><Button variant="secondary" data-modal-initial-focus disabled={props.busy} onClick={() => setReview(null)}>{text('取消', 'Cancel')}</Button><Button disabled={props.busy || reviewRequired} busy={props.busy} onClick={() => void forceStage()}>{text('强制暂存', 'Force stage')}</Button></footer></GitOperationDialog> : null}

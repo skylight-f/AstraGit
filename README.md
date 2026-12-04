@@ -88,6 +88,18 @@ Apple Silicon 产物为 `release/mac-arm64/AstraGit.app`；Intel 为 `release/ma
 
 提交按钮先打开逐仓库确认页。批次记录每个仓库的提交结果与 SHA；推送失败后 **重试失败的推送** 只执行 push。需要更新子模块引用时勾选对应选项，预览会列出父仓库引用，执行顺序为子模块、父仓库。普通嵌套仓库没有这种依赖。
 
+## SSH 工作区
+
+在 **项目 → 添加项目 → 连接 SSH 工作区** 输入本机 SSH 主机别名或 `user@host`，以及开发机上 Git 工作区的绝对根路径。支持 `/home/dev/repo` 和 Windows 盘符路径 `D:\work\repo`。端口、跳板机和登录密钥可沿用本机 `~/.ssh/config`。
+
+如果开发机使用 SSH 密码，在 macOS 上可将认证方式切换为 **SSH 密码**。密码只用于建立当前会话。应用重启或会话断开后，可以在工作台工具栏重新登录。
+
+开发机的 SSH 会话需要提供 Git 和 Node.js 22.14 或更新版本。Linux 和 macOS 还需要 `sh`，Windows 需要 Windows PowerShell 和 Git for Windows（含 Git Bash）。首次打开时，AstraGit 会通过 SSH 将当前版本的工作台运行组件准备到开发机用户目录中的 `.astragit-workspace`。
+
+SSH 项目使用相同的仓库管理和项目提交视图，分支、贮藏、提交历史、冲突处理、拉取与推送等 Git 操作在开发机执行。提交作者来自开发机的仓库 Git 配置。AI 提交说明与代码评审沿用本机的模型配置，源码存档和补丁可以保存到本机。需要在外部定位远程文件时，可从菜单复制开发机上的路径。
+
+HTTP(S) 远端可在拉取或推送窗口打开 **登录 Git 远端**。选择 **使用本机 Git 凭据** 后，AstraGit 从本机 Git 的凭据助手读取该地址的凭据，经 SSH 提供给开发机验证。凭据用于当前 SSH 工作区会话。也可以手动输入 Git 用户名和密码或访问令牌。
+
 ## 自动发行与应用更新
 
 从 [GitHub 最新正式版](https://github.com/skylight-f/AstraGit/releases/latest) 下载 macOS Apple Silicon 或 Intel 的 DMG，以及 Windows x64 的 EXE。
@@ -129,7 +141,7 @@ AstraGit 的 HTTP(S) 请求跟随 macOS 系统代理。更新检查与下载、�
 
 转发支持 HTTP、HTTPS、SOCKS4/5 及 PAC 首选路由。代理连接失败会报错，不自动尝试 PAC 后续备用项或直连，不重放写入请求。需要代理账号认证的企业代理尚未接入系统凭据。Git HTTP(S) 支持显式配置 `http.proxy`。通过外部浏览器打开的链接由浏览器管理网络。
 
-通过 SSH 拉取或推送时，AstraGit 沿用本机 Git 和 SSH 配置。远端地址和 `~/.ssh/config` 决定主机与端口，SSH 按该主机的配置选择密钥、`ProxyJump` 或 `ProxyCommand`。已指定的 `core.sshCommand`、`GIT_SSH` 和 `GIT_SSH_COMMAND` 按 Git 原有的优先级生效。
+本地工作区通过 SSH 拉取或推送时，AstraGit 沿用本机 Git 和 SSH 配置。远端地址和 `~/.ssh/config` 决定主机与端口，SSH 按该主机的配置选择密钥、`ProxyJump` 或 `ProxyCommand`。已指定的 `core.sshCommand`、`GIT_SSH` 和 `GIT_SSH_COMMAND` 按 Git 原有的优先级生效。
 
 如果内网 Git 仓库通过代理返回 HTTP 502，可在该仓库目录先验证直连。以下命令中的地址需换成远端实际使用的协议、主机名及端口。
 

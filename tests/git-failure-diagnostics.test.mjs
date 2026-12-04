@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -10,6 +13,8 @@ import { ProjectGitWorkbenchService } from '../packages/git-server/dist/projectG
 import { ProjectStore } from '../packages/git-server/dist/projectStore.js';
 import { OperationHistoryStore } from '../packages/git-server/dist/operationHistoryStore.js';
 import { gitFailureDiagnostics } from '../packages/git-server/dist/projectGitWorkbenchService.js';
+import { hasGitHttpCredential, parseGitRemoteSignInTarget, withGitHttpCredentials } from '../packages/git-server/src/gitHttpCredentials.ts';
+import { readLocalGitCredential } from '../packages/git-server/src/localGitCredentials.ts';
 
 const execute = promisify(execFile);
 async function fixture(t) {
@@ -37,6 +42,7 @@ test('SSH proxy diagnostics distinguish rejected success responses, proxy refusa
     ['nc: proxy read: Connection reset by peer', 'ASTRAGIT_GIT_SSH_PROXY_FAILED'],
     ['Connection closed by UNKNOWN port 65535\nfatal: Could not read from remote repository.', 'ASTRAGIT_GIT_NETWORK_FAILED'],
     ['git@example.test: Permission denied (publickey).', 'ASTRAGIT_GIT_AUTH_REQUIRED'],
+    ["fatal: Unable to persist credentials with the 'wincredman' credential store.\nfatal: could not read Username", 'ASTRAGIT_GIT_WINDOWS_CREDENTIAL_STORE'],
     ['fatal: Could not read from remote repository.', 'ASTRAGIT_GIT_COMMAND_FAILED'],
     ['remote: a file contains nc: Proxy error: "HTTP/1.1 200 Connection Established"', 'ASTRAGIT_GIT_COMMAND_FAILED'],
   ]) {
@@ -49,6 +55,113 @@ test('SSH proxy diagnostics distinguish rejected success responses, proxy refusa
     assert.equal(error.operationStatus, 'unknown_after_write');
   }
   assert.equal(classifyGitCommandFailure(['fetch'], { stdout: 'nc: Proxy error: "HTTP/1.1 200 Connection Established"' }).code, 'ASTRAGIT_GIT_COMMAND_FAILED');
+});
+
+// Git for Windows rejects the Node os.devNull path as a config file. This
+// filename is intentionally absent. Git only attempts to read it.
+const authTestEnvironment = {
+  GIT_CONFIG_GLOBAL: join(tmpdir(), `astragit-no-git-config-${randomUUID()}`),
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_ASKPASS: 'false',
+};
+
+function fillCredential(url, environment) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', ['credential', 'fill'], {
+      cwd: tmpdir(),
+      env: { ...process.env, ...environment, ...authTestEnvironment },
+    });
+    let output = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
+    child.stderr.resume();
+    child.once('error', reject);
+    child.once('close', code => resolve({ code, output }));
+    child.stdin.end(`url=${url}\n\n`);
+  });
+}
+
+test('SSH session Git credentials are provided only for the exact configured remote', async () => {
+  const credential = { url: 'http://git.example.test:10001/group/repo.git', username: 'developer', password: 'test-token=' };
+  await withGitHttpCredentials([credential], async environment => {
+    assert.equal(Object.values(environment).some(value => value?.includes(credential.password)), false);
+    const authorized = await fillCredential(credential.url, environment);
+    assert.equal(authorized.code, 0);
+    assert.match(authorized.output, /^username=developer$/mu);
+    assert.match(authorized.output, /^password=test-token=$/mu);
+    for (const url of [`${credential.url}/other`, 'https://git.example.test:10001/group/repo.git', 'http://other.example.test:10001/group/repo.git']) {
+      const other = await fillCredential(url, environment);
+      assert.notEqual(other.code, 0);
+      assert.equal(other.output.includes(credential.password), false);
+    }
+  });
+});
+
+test('SSH session Git credentials can be reused for another repository on the authorized Git service', async () => {
+  const service = 'http://git.example.test:10001';
+  const shared = { url: `${service}/group/eiam.git`, username: 'developer', password: 'shared-test-token', reuseForGitService: true };
+  const otherUrl = `${service}/another-group/lbbc-bp.git`;
+  const specific = { url: `${service}/restricted/repo.git`, username: 'alternate', password: 'specific-test-token' };
+  const credentials = [specific, shared];
+  await withGitHttpCredentials(credentials, async env => {
+    assert.equal(hasGitHttpCredential(otherUrl, credentials), true);
+    const other = await fillCredential(otherUrl, env);
+    assert.equal(other.code, 0);
+    assert.match(other.output, /^password=shared-test-token$/mu);
+    const exact = await fillCredential(specific.url, env);
+    assert.equal(exact.code, 0);
+    assert.match(exact.output, /^password=specific-test-token$/mu);
+    for (const url of ['https://git.example.test:10001/group/repo.git', 'http://git.example.test:10002/group/repo.git', 'http://other.example.test:10001/group/repo.git']) {
+      assert.equal(hasGitHttpCredential(url, credentials), false);
+      const unauthorized = await fillCredential(url, env);
+      assert.notEqual(unauthorized.code, 0);
+      assert.equal(unauthorized.output.includes(shared.password), false);
+    }
+  });
+});
+
+test('SSH session Git credentials authenticate a native Git HTTP read', async t => {
+  const sha = 'a'.repeat(40);
+  const username = 'developer';
+  const password = 'session-test-token';
+  const authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+  let authenticatedReads = 0;
+  const server = createServer((request, response) => {
+    if (request.headers.authorization !== authorization) {
+      response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"' }).end();
+      return;
+    }
+    authenticatedReads += 1;
+    response.writeHead(200, { 'Content-Type': 'text/plain' }).end(`${sha}\trefs/heads/main\n`);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/group/repo.git`;
+  const result = await withGitHttpCredentials([{ url, username, password }], env => execute('git', ['ls-remote', '--refs', '--', url], {
+    cwd: tmpdir(),
+    timeout: 10_000,
+    env: { ...process.env, ...env, ...authTestEnvironment, no_proxy: '127.0.0.1' },
+  }));
+  assert.match(result.stdout, new RegExp(`${sha}\\s+refs/heads/main`, 'u'));
+  assert.ok(authenticatedReads > 0);
+});
+
+test('desktop Git returns stored credentials only for the requested HTTP(S) context', async () => {
+  const url = 'https://git.example.test:10001/group/repo.git';
+  const credential = { username: 'developer', password: 'local-test-token=' };
+  const signal = new AbortController().signal;
+  await withGitHttpCredentials([{ url, ...credential }], async environment => {
+    const env = { ...process.env, ...environment, ...authTestEnvironment };
+    assert.deepEqual(await readLocalGitCredential(url, signal, env), credential);
+    for (const mismatchedUrl of [url.replace('https:', 'http:'), `${url}/other`, url.replace(':10001', ':10002')]) {
+      await rejectsCode(() => readLocalGitCredential(mismatchedUrl, signal, env), 'ASTRAGIT_GIT_LOCAL_CREDENTIAL_UNAVAILABLE', error => {
+        assert.equal(JSON.stringify(error).includes(credential.password), false);
+      });
+    }
+  });
+  assert.throws(() => parseGitRemoteSignInTarget({ remote: 'origin', direction: 'push', url: url.replace('https:', 'http:') }), {
+    code: 'ASTRAGIT_GIT_REMOTE_SIGN_IN_HTTP',
+  });
 });
 
 test('checkout distinguishes local changes, untracked overwrite, missing branch and existing conflicts', async t => {

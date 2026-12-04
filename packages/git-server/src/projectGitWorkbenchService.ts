@@ -12,6 +12,7 @@ import {
   getProjectGitFlowState, getProjectGitFlowPreview, parseGitFlowChange,
   discoverGitRepositories, discoverGitRepositoryLocations, hasGitRepositoryMarker, type GitRepositoryLocation,
   autoFetchProjectGitRepository,
+  classifyGitCommandFailure,
   getProjectGitExternalToolSettings,
   getProjectGitExternalToolPreview,
   parseGitExternalToolInput,
@@ -77,9 +78,12 @@ import {
 import type { ProjectStore } from './projectStore.js';
 import { projectError } from './projectStore.js';
 import { OperationHistoryStore } from './operationHistoryStore.js';
+import { hasGitHttpCredential, isGitCredentialField, parseGitRemoteSignInTarget, redactGitHttpCredentialSecrets, withGitHttpCredentials, type GitHttpCredential } from './gitHttpCredentials.js';
 
 /** 与项目错误码一致的别名，保持与 Zeus 动作解析文案对齐。 */
 const projectGitError = projectError;
+const gitExec = promisify(execFile);
+const gitCredentialActions = new Set<ProjectGitAction['type']>(['fetch', 'pull', 'push', 'update']);
 
 export interface ProjectGitProjectIdentity {
   id: string;
@@ -93,6 +97,7 @@ export interface ProjectGitRepositoryWorkbenchItem {
   relativePath: string;
   isSubmodule?: boolean;
   subtreePaths?: string[];
+  sessionCredentialUrls?: string[];
   snapshot: ProjectGitRepositorySnapshot;
 }
 
@@ -125,10 +130,56 @@ export class ProjectGitWorkbenchService {
   private readonly activeRepositories = new Map<string, AbortController>();
   private readonly autoFetchRetryAt = new Map<string, number>();
   private readonly autoFetches = new Map<string, { controller: AbortController; result: Promise<boolean> }>();
+  private readonly httpCredentials = new Map<string, Map<string, GitHttpCredential>>();
+  private readonly serviceHttpCredentials = new Map<string, GitHttpCredential>();
   private readonly readQueries = new Set<AbortController>();
   private readonly historyScopes = new Map<string, { scope: GitHistorySearchScope; identity: string; lastRead: number }>();
 
-  constructor(private readonly projects: ProjectStore, private readonly operations: OperationHistoryStore) {}
+  constructor(private readonly projects: ProjectStore, private readonly operations: OperationHistoryStore, private readonly sshSession = false) {}
+
+  async signInGitRemote(projectId: string, repositoryId: string, input: unknown, signal: AbortSignal): Promise<{ ok: true }> {
+    if (!this.sshSession) throw projectError('ASTRAGIT_GIT_REMOTE_SIGN_IN_UNAVAILABLE', '此入口仅用于 SSH 工作区的 Git 远端登录。');
+    const parsed = parseGitRemoteSignIn(input);
+    return this.withReadQuery(signal, async combined => {
+      const resolved = await this.resolveRepository(projectId, repositoryId, combined);
+      if (!resolved.repository.context.remotes.includes(parsed.remote)) throw projectError('ASTRAGIT_GIT_REMOTE_NOT_FOUND', 'Git 远端已变化，请刷新仓库状态。');
+      return this.withRepositoryGate(resolved, async owned => {
+        const cwd = resolved.repository.localPath;
+        const commandSignal = AbortSignal.any([combined, owned]);
+        const urlArgs = ['remote', 'get-url', ...(parsed.direction === 'push' ? ['--push', '--all'] : []), '--', parsed.remote];
+        const { stdout: configuredUrls } = await gitExec('git', urlArgs, { cwd, signal: commandSignal, timeout: 8000 });
+        const url = parsed.credential.url;
+        if (!configuredUrls.trimEnd().split(/\r?\n/u).includes(url)) throw projectError('ASTRAGIT_GIT_REMOTE_SIGN_IN_CHANGED', 'Git 远端地址已变化，请刷新并核对后重新登录。');
+        const args = ['ls-remote', '--', url, 'HEAD'];
+        await withGitHttpCredentials([parsed.credential], async env => {
+          try {
+            await gitExec('git', args, { cwd, signal: commandSignal, timeout: 15_000, env: { ...process.env, ...env, GIT_ASKPASS: 'false', GCM_INTERACTIVE: 'never' } });
+          } catch (error) {
+            commandSignal.throwIfAborted();
+            // Use the classified summary only. A server can echo credential data into stderr.
+            const failure = classifyGitCommandFailure(args, error);
+            throw projectError(failure.code, failure.code === 'ASTRAGIT_GIT_COMMAND_FAILED' ? '无法验证 Git 远端访问。请核对凭据、远端地址和网络。' : failure.message);
+          }
+        });
+        commandSignal.throwIfAborted();
+        if (parsed.reuseForGitService) {
+          this.httpCredentials.get(resolved.id)?.delete(url);
+          this.serviceHttpCredentials.set(new URL(url).origin, { ...parsed.credential, reuseForGitService: true });
+        } else {
+          const credentials = this.httpCredentials.get(resolved.id) ?? new Map<string, GitHttpCredential>();
+          credentials.set(url, parsed.credential);
+          this.httpCredentials.set(resolved.id, credentials);
+        }
+        this.autoFetchRetryAt.delete(repositoryId);
+        this.autoFetchRetryAt.delete(cwd);
+        return { ok: true };
+      });
+    });
+  }
+
+  private gitSessionCredentials(repositoryId: string): GitHttpCredential[] {
+    return [...this.httpCredentials.get(repositoryId)?.values() ?? [], ...this.serviceHttpCredentials.values()];
+  }
 
   async autoFetch(projectId: string, repositoryId: string, signal: AbortSignal): Promise<{ fetched: boolean }> {
     // A recently visited tab can skip repository discovery altogether.
@@ -150,7 +201,8 @@ export class ProjectGitWorkbenchService {
     const nextAttempt = now + 5 * 60_000;
     this.autoFetchRetryAt.set(path, nextAttempt);
     const controller = new AbortController();
-    const result = autoFetchProjectGitRepository(path, AbortSignal.any([controller.signal, signal]))
+    const combined = AbortSignal.any([controller.signal, signal]);
+    const result = withGitHttpCredentials(this.gitSessionCredentials(repositoryId), env => autoFetchProjectGitRepository(path, combined, env))
       .catch(() => false)
       .finally(() => {
         this.autoFetches.delete(path);
@@ -175,7 +227,11 @@ export class ProjectGitWorkbenchService {
         getProjectGitRepositorySnapshot(location.localPath, { requireRoot: true }),
         loadNavigationMetadata(location.localPath),
       ]);
-      return { ...navigation, id: stableRepositoryId(project.id, location.relativePath), name: location.name, relativePath: location.relativePath, snapshot };
+      const id = stableRepositoryId(project.id, location.relativePath);
+      const credentials = this.gitSessionCredentials(id);
+      const urls = snapshot.remoteDetails?.flatMap(remote => [remote.fetchUrl, ...(remote.pushUrls ?? [remote.pushUrl])]);
+      const sessionCredentialUrls = credentials.length && urls ? [...new Set(urls.filter(url => hasGitHttpCredential(url, credentials)))] : [];
+      return { ...navigation, id, name: location.name, relativePath: location.relativePath, snapshot, ...(sessionCredentialUrls.length ? { sessionCredentialUrls } : {}) };
     };
     // Start reading the known root while discovering any other repositories in the project.
     const rootLocation = { localPath: project.localPath, name: basename(project.localPath), relativePath: '.' };
@@ -373,6 +429,8 @@ export class ProjectGitWorkbenchService {
     for (const controller of this.readQueries) controller.abort();
     for (const { controller } of this.autoFetches.values()) controller.abort();
     this.historyScopes.clear();
+    this.httpCredentials.clear();
+    this.serviceHttpCredentials.clear();
   }
 
   async loadSkipPreview(projectId: string, repositoryId: string, kind: 'rebase' | 'cherry_pick' | 'revert' | 'am', signal?: AbortSignal) {
@@ -466,20 +524,24 @@ export class ProjectGitWorkbenchService {
     const actionSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     this.activeRepositories.set(repositoryPath, controller);
     const commands: string[] = [];
+    const credentials = gitCredentialActions.has(action.type) ? this.gitSessionCredentials(resolved.id) : [];
+    const redact = (value: string) => redactGitHttpCredentialSecrets(redactGitOutput(value), credentials);
     try {
       actionSignal.throwIfAborted();
-      const result = await executeProjectGitAction(resolved.repository.localPath, action, actionSignal, undefined, async (command) => {
+      const result = await withGitHttpCredentials(credentials, env => executeProjectGitAction(resolved.repository.localPath, action, actionSignal, env, async (command) => {
         commands.push(redactGitOutput(command).slice(0, 65_536));
         this.operations.update(operation.id, { commands: [...commands], limitations: [] });
-      }).catch((error: unknown) => {
-        const message = redactGitOutput(error instanceof Error ? error.message : String(error));
+      })).catch((error: unknown) => {
+        const message = redact(error instanceof Error ? error.message : String(error));
         const code = isRecord(error) && typeof error.code === 'string' ? error.code : '';
-        const diagnostics = gitFailureDiagnostics(error);
+        const diagnostics = gitFailureDiagnostics(error, redact);
         if (actionSignal.aborted) throw Object.assign(projectError('ASTRAGIT_CANCELLED', 'Git 操作已中止，请刷新核对仓库状态。'), diagnostics, { operationStatus: commands.length ? 'unknown_after_write' : 'failed_before_write' });
         // git-core 仍使用 ASTRAGIT_GIT_* 错误码；应用自有错误使用 ASTRAGIT_*。
         if (/^[A-Z][A-Z0-9_]{1,127}$/u.test(code)) throw Object.assign(projectError(code, message), diagnostics);
         throw Object.assign(projectError('ASTRAGIT_ACTION_FAILED', message), diagnostics);
       });
+      result.stdout = redact(result.stdout);
+      result.stderr = redact(result.stderr);
       const output = redactGitOutput([result.stdout, result.stderr].filter(Boolean).join('\n'));
       this.operations.update(operation.id, {
         status: result.outcome,
@@ -541,7 +603,7 @@ export class ProjectGitWorkbenchService {
   }
 
   requireProject(projectId: string): ProjectGitProjectIdentity {
-    const project = this.projects.getById(projectId);
+    const project = this.projects.getLocalById(projectId);
     if (!project || !project.name.trim() || !project.localPath.trim() || !existsSync(project.localPath)) {
       throw projectError('ASTRAGIT_PROJECT_NOT_FOUND', '项目不存在或项目目录不可用。');
     }
@@ -568,6 +630,17 @@ export class ProjectGitWorkbenchService {
     if (!repository) throw projectError('ASTRAGIT_REPOSITORY_NOT_FOUND', '所选仓库已不属于当前项目，请刷新 Git 工作台。');
     return { id: normalizedRepositoryId, project, repository };
   }
+}
+
+function parseGitRemoteSignIn(input: unknown): { remote: string; direction: 'fetch' | 'push'; credential: GitHttpCredential; reuseForGitService: boolean } {
+  if (!isRecord(input)) throw projectError('ASTRAGIT_GIT_REMOTE_SIGN_IN_INVALID', '请填写 Git 远端、用户名和密码或访问令牌。');
+  const { username, password } = input;
+  delete input.password;
+  const { remote, direction, url, reuseForGitService } = parseGitRemoteSignInTarget(input);
+  if (!isGitCredentialField(username, 256) || !username.trim() || !isGitCredentialField(password, 4096)) {
+    throw projectError('ASTRAGIT_GIT_REMOTE_SIGN_IN_INVALID', '请填写 Git 远端、用户名和密码或访问令牌。');
+  }
+  return { remote, direction, credential: { url, username: username.trim(), password }, reuseForGitService };
 }
 
 function parseConflictSaveInput(value: unknown): SaveProjectGitConflictInput {
@@ -665,7 +738,8 @@ export function parseProjectGitAction(value: unknown): ProjectGitAction {
     case 'fetch':
       return { type: 'fetch', remote: stringValue('remote') };
     case 'discard':
-      return { type: 'discard', paths: paths() };
+    case 'delete_untracked':
+      return { type: value.type, paths: paths() };
     case 'rename_branch':
       return { type: 'rename_branch', branchName: stringValue('branchName') ?? '', newName: stringValue('newName') ?? '' };
     case 'create_tag':
@@ -786,12 +860,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** 错误身份和脱敏命令诊断穿过服务边界；不能只留下概括消息。 */
-export function gitFailureDiagnostics(error: unknown): Record<string, string | number | boolean | string[]> {
+export function gitFailureDiagnostics(error: unknown, redact = redactGitOutput): Record<string, string | number | boolean | string[]> {
   if (!isRecord(error)) return {};
   const result: Record<string, string | number | boolean | string[]> = {};
-  for (const key of ['details', 'command', 'stdout', 'stderr', 'operationStage', 'operationStatus', 'savedStash', 'blockedBy'] as const) {
-    if (typeof error[key] === 'string') result[key] = redactGitOutput(error[key]).slice(0, 65_536);
-  }
+  for (const key of ['details', 'command', 'stdout', 'stderr'] as const) if (typeof error[key] === 'string') result[key] = redact(error[key]).slice(0, 65_536);
+  for (const key of ['operationStage', 'operationStatus', 'savedStash', 'blockedBy'] as const) if (typeof error[key] === 'string') result[key] = redactGitOutput(error[key]).slice(0, 65_536);
   if (typeof error.exitCode === 'number') result.exitCode = error.exitCode;
   if (error.interrupted === true) result.interrupted = true;
   if (Array.isArray(error.affectedFiles)) result.affectedFiles = error.affectedFiles.filter((path): path is string => typeof path === 'string' && Boolean(path) && !path.includes('\0') && !path.startsWith('/') && !/^[A-Za-z]:[\\/]/u.test(path) && !path.split('/').includes('..')).slice(0, 200).map(path => path.slice(0, 4096));

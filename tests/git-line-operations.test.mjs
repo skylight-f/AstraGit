@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import fs, { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,7 +9,7 @@ import test from 'node:test';
 import { executeProjectGitAction, getProjectGitLineDiff, parseGitLineChange } from '../packages/git-core/dist/index.js';
 import { alignedDiffRows } from '../apps/desktop/src/renderer/features/git/diff/gitDiffRows.ts';
 import { selectGitFilePaths } from '../apps/desktop/src/renderer/features/git/changes/gitFileSelection.ts';
-import { prepareGitLineChanges } from '../packages/git-core/src/gitLineOperations.ts';
+import { prepareGitLineChanges, readLineWorktreeFile } from '../packages/git-core/src/gitLineOperations.ts';
 import { startGitServer } from '../packages/git-server/dist/index.js';
 import { createFileSecretStore } from '../packages/git-server/dist/securityCore.js';
 import { createDashboardClientLike } from '../apps/desktop/src/renderer/api/clientBootstrap.ts';
@@ -34,6 +35,54 @@ async function fixture(t, files = { 'file.txt': 'start\noldA\noldB\nend\n' }, un
   const objects = () => readdir(join(cwd, '.git/objects'), { recursive: true }).then(paths => paths.sort());
   return { root, cwd, env, git, raw, write, preview, input, run, blob, objects };
 }
+
+test('Windows line reads tolerate inconsistent path device IDs and reject actual file replacement', async t => {
+  const content = Buffer.from('changed line\n');
+  const opened = {
+    dev: 1_089_149_172n,
+    ino: (1n << 56n) + 5n,
+    mode: 0o100644n,
+    size: BigInt(content.length),
+    mtimeNs: 1_700_000_000_000_000_000n,
+    ctimeNs: 1_700_000_000_000_000_000n,
+    isFile: () => true,
+  };
+  let named = { ...opened, dev: 844_597n };
+  let handles = [opened, opened];
+  t.mock.method(fs, 'lstat', async () => named);
+  t.mock.method(fs, 'open', async () => {
+    const stat = handles.shift();
+    assert.ok(stat);
+    return {
+      stat: async () => stat,
+      read: async (buffer, offset, length, position) => ({ bytesRead: content.copy(buffer, offset, position, position + length) }),
+      close: async () => {},
+    };
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+
+  const read = (platform = 'win32') => readLineWorktreeFile(process.cwd(), 'file.txt', true, platform);
+  const first = await read();
+  assert.deepEqual(first.bytes, content);
+
+  named = { ...named, dev: 0n };
+  handles = [opened, opened];
+  assert.deepEqual(await read(), first);
+
+  const changed = { code: 'ASTRAGIT_GIT_LINES_CHANGED', operationStatus: 'failed_before_write' };
+  handles = [{ ...opened, ino: opened.ino + 1n }];
+  await assert.rejects(read(), changed);
+
+  handles = [opened, { ...opened, dev: opened.dev + 1n }];
+  await assert.rejects(read(), changed);
+
+  handles = [opened];
+  await assert.rejects(read('darwin'), changed);
+});
 
 test('line preview and native applicability checking leave the real index, refs, object store and hooks unchanged', async t => {
   const f = await fixture(t); await f.write('file.txt', 'start\nnewA\nnewB\nend\n');

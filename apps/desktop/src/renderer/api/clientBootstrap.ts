@@ -3,6 +3,8 @@ import { createGitApiClient, type GitApiClient } from '../features/git/api/gitAp
 import type { CodexAccount, CodexLogin, DashboardClient, GitAppProject, ModelConnection, ModelTemplateId, SaveModelConnection } from './apiClient.js';
 import { jsonRequest } from './localApiTransport.js';
 
+const sshWorkspacePath = (id: string) => `/api/projects/${encodeURIComponent(id)}/ssh-git`;
+
 export function createDashboardClientLike(options: { baseUrl: string; apiToken: string }): DashboardClient {
   const connection: LocalApiConnection = { baseUrl: options.baseUrl, apiToken: options.apiToken };
   const transport = createLocalApiTransport({ getConnection: () => connection });
@@ -16,6 +18,9 @@ export function createDashboardClientLike(options: { baseUrl: string; apiToken: 
     loadCommitUsage: () => transport.request('/api/usage/commit-messages'),
     loadProjects: () => transport.request<GitAppProject[]>('/api/projects'),
     createProject: (input) => transport.request<GitAppProject>('/api/projects', jsonRequest('POST', input)),
+    connectSshWorkspace: input => transport.request('/api/projects/ssh', jsonRequest('POST', input)),
+    loadSshWorkspaceFileLocation: (id, repositoryId, path, intent) =>
+      transport.request(`${sshWorkspacePath(id)}/file-location?${new URLSearchParams({ repositoryId, path, intent })}`),
     scanProjectDirectory: (root, signal) => transport.request('/api/projects/scan', { ...jsonRequest('POST', { root }), signal }, { readOnly: true }),
     importProjects: (root, paths) => transport.request('/api/projects/import', jsonRequest('POST', { root, paths })),
     removeProject: (projectId) => transport.request(`/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' }),

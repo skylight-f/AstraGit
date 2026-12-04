@@ -1,4 +1,4 @@
-import type { ProjectRecord, ProjectGitWorkbenchSnapshot } from '../../api/apiClient.js';
+import { projectAddress, type ProjectRecord, type ProjectGitWorkbenchSnapshot } from '../../api/apiClient.js';
 
 export type WorkspaceSearchDestination =
   | { kind: 'project'; projectId: string }
@@ -27,7 +27,7 @@ export function searchWorkspace(projects: readonly ProjectRecord[], query: strin
   const tokens = term.split(/\s+/u);
   return projects.flatMap(project => {
     const name = normalized(project.name);
-    const text = `${name} ${normalized(project.localPath)}`;
+    const text = `${name} ${normalized(projectAddress(project))}`;
     if (!tokens.every(token => text.includes(token))) return [];
     const score = name === term ? 0 : tokens.every(token => name.includes(token)) ? 1 : 2;
     return [{ project, score }];

@@ -15,7 +15,7 @@ export function parseReviewInput(value: unknown): GitCodeReviewInput {
 
 /** 只读取状态与内容指纹；新文件、新仓库、分支变化也会使旧报告过期。 */
 export async function captureReviewScope(projects: ProjectStore, workbench: ProjectGitWorkbenchService, projectId: string, input: GitCodeReviewInput, signal: AbortSignal) {
-  const project = projects.getById(projectId);
+  const project = projects.getLocalById(projectId);
   if (!project) throw reviewFailure('项目不存在。', 404);
   const discovered = await discoverGitRepositories(project.localPath);
   const all = discovered.map(repo => ({ ...repo, id: stableRepositoryId(projectId, repo.relativePath) }));

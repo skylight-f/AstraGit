@@ -4,19 +4,20 @@
  */
 export type * from '../features/git/api/gitContracts.js';
 
-export interface ProjectRecord {
+interface ProjectMetadata {
   id: string;
   name: string;
-  localPath: string;
   description?: string | null;
   note?: string | null;
   createdAt?: string;
   lastOpenedAt?: string;
 }
 
-export interface GitAppProject extends ProjectRecord {
-  createdAt: string;
-  lastOpenedAt: string;
+export type ProjectRecord = ProjectMetadata & ({ localPath: string; ssh?: never } | { ssh: SshWorkspaceLocation; localPath?: never });
+export type GitAppProject = ProjectRecord & { createdAt: string; lastOpenedAt: string };
+
+export function projectAddress(project: ProjectRecord): string {
+  return project.ssh ? sshWorkspaceAddress(project.ssh) : project.localPath;
 }
 
 export type ModelTemplateId = 'custom' | 'deepseek' | 'bailian' | 'kimi' | 'zai';
@@ -65,7 +66,8 @@ export interface CodexLogin {
 
 import type { GitApiClient, GitCommitModelOption } from '../features/git/api/gitApiClient.js';
 import type { ConfiguredModelDefinition } from '@astragit/ai-runtime';
-import type { ProjectDirectoryScan } from '@astragit/shared';
+import { sshWorkspaceAddress, type ConnectSshWorkspaceInput, type ProjectDirectoryScan, type SshWorkspaceLocation } from '@astragit/shared';
+import type { GitFileIntent, GitFileLocation } from '@astragit/git-core';
 
 /** 工作台所需 DashboardClient 能力子集；独立应用不组合全站 client。 */
 export interface DashboardClient extends GitApiClient {
@@ -76,6 +78,8 @@ export interface DashboardClient extends GitApiClient {
   loadCommitUsage(): Promise<import('@astragit/shared').CommitUsageRow[]>;
   loadProjects(): Promise<GitAppProject[]>;
   createProject(input: { name?: string; localPath: string }): Promise<GitAppProject>;
+  connectSshWorkspace(input: ConnectSshWorkspaceInput): Promise<GitAppProject>;
+  loadSshWorkspaceFileLocation(projectId: string, repositoryId: string, path: string, intent: GitFileIntent | 'edit-ignore-rule'): Promise<GitFileLocation>;
   scanProjectDirectory(root: string, signal: AbortSignal): Promise<ProjectDirectoryScan>;
   importProjects(root: string, paths: string[]): Promise<{ added: number }>;
   removeProject(projectId: string): Promise<{ ok: boolean }>;

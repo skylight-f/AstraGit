@@ -13,7 +13,7 @@ import { Plus } from '@phosphor-icons/react/dist/csr/Plus';
 import { X } from '@phosphor-icons/react/dist/csr/X';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { desktopGitMenuCommands, desktopMenuSections, type DesktopGitMenuCommand, type DesktopMenuCommand, type DesktopMenuSection } from '@astragit/shared';
-import type { DashboardClient, GitAppProject, ProjectRecord } from '../api/apiClient.js';
+import { projectAddress, type DashboardClient, type GitAppProject, type ProjectRecord } from '../api/apiClient.js';
 import { ProjectGitWorkbench } from '../features/git/workbench/ProjectGitWorkbench.js';
 import { useGitCommitModels } from '../features/models/useGitCommitModels.js';
 import { Settings, type SettingsSection } from '../features/settings/Settings.js';
@@ -29,6 +29,7 @@ import { readProjectNavigation, resolveProjectWorkspaceTabs, selectProjectTab, w
 import { useRepositorySetup } from '../features/projects/useRepositorySetup.js';
 import { RepositorySetupForm } from '../features/projects/RepositorySetupForm.js';
 import { ProjectFolderImport } from '../features/projects/ProjectFolderImport.js';
+import { ConnectSshWorkspaceDialog } from '../features/projects/ConnectSshWorkspaceDialog.js';
 import { WorkspaceSearch } from '../features/search/WorkspaceSearch.js';
 import type { GitSearchNavigation, WorkspaceSearchDestination } from '../features/search/workspaceSearchState.js';
 
@@ -99,6 +100,7 @@ export function App(props: AppProps) {
   const [showList, setShowList] = useState(false);
   const [projectAddMode, setProjectAddMode] = useState<'clone' | 'init' | null>(null);
   const [projectAddMenuOpen, setProjectAddMenuOpen] = useState(false);
+  const [sshDialogOpen, setSshDialogOpen] = useState(false);
   const projectAddButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<unknown>(null);
   const [openingLocalProject, setOpeningLocalProject] = useState(false);
@@ -322,7 +324,9 @@ export function App(props: AppProps) {
   };
 
   const removeProject = async (project: GitAppProject) => {
-    if (!window.confirm(zh ? `从列表移除「${project.name}」？不会删除磁盘文件。` : `Remove "${project.name}" from the list? Files on disk are kept.`)) return;
+    if (!window.confirm(project.ssh
+      ? (zh ? `从列表移除 SSH 工作区「${project.name}」？` : `Remove the SSH workspace "${project.name}" from the list?`)
+      : (zh ? `从列表移除「${project.name}」？不会删除磁盘文件。` : `Remove "${project.name}" from the list? Files on disk are kept.`))) return;
     try {
       await props.client.removeProject(project.id);
       const list = await refresh();
@@ -439,7 +443,7 @@ export function App(props: AppProps) {
   const canManageProjects = !updateDisabled && !openingLocalProject;
   const activeSlotId = slots.find(slot => slot.projectId === activeProject?.id)?.id;
   const canCloseProject = canManageProjects && Boolean(activeSlotId) && slots.length > 1 && inWorkbench && !settingsOpen;
-  const canRunGitMenu = inWorkbench && !settingsOpen && !viewSwitchDisabled;
+  const canRunGitMenu = inWorkbench && !settingsOpen && !sourceBatchBusy && !repositorySetup.busy;
   const canReview = Boolean(activeProject) && !settingsOpen;
   const showDesktopMenu = (section: DesktopMenuSection, anchor: HTMLButtonElement) => {
     if (!openDesktopMenu || openMenuSection) return;
@@ -520,7 +524,7 @@ export function App(props: AppProps) {
             </nav>}
           </div>
           <WorkspaceSearch projects={sortedProjects} activeProjectId={activeProjectId} zh={zh} mac={props.customTitlebar === true} disabled={sourceBatchBusy || repositorySetup.busy} onOpenProject={projectId => navigateSearch({ kind: 'project', projectId })} />
-          <div className="gitapp-titlebar-actions"><button ref={reviewButton} type="button" disabled={!activeProject || settingsOpen} aria-label={zh ? '代码评审' : 'Code review'} title={zh ? '代码评审' : 'Code review'} aria-expanded={reviewVisible} aria-controls="gitapp-code-review" onClick={() => { setReviewVisited(true); setReviewOpen(value => !value); }}><ShieldCheck size={20} /><span>{zh ? '评审' : 'Review'}</span></button></div>
+          <div className="gitapp-titlebar-actions"><button ref={reviewButton} type="button" disabled={!canReview} aria-label={zh ? '代码评审' : 'Code review'} title={zh ? '代码评审' : 'Code review'} aria-expanded={reviewVisible} aria-controls="gitapp-code-review" onClick={() => { setReviewVisited(true); setReviewOpen(value => !value); }}><ShieldCheck size={20} /><span>{zh ? '评审' : 'Review'}</span></button></div>
         </header>
       <div className="gitapp-layout">
         <nav className="gitapp-activity-rail" aria-label={zh ? '应用操作栏' : 'Application actions'}>
@@ -555,7 +559,7 @@ export function App(props: AppProps) {
                         disabled={sourceBatchBusy && !active}
                         data-reorderable={!sourceBatchBusy && slots.length > 1}
                         draggable={false}
-                        title={project.localPath}
+                        title={projectAddress(project)}
                         onPointerDown={event => {
                           if (event.button !== 0 || sourceBatchBusy || slots.length <= 1) return;
                           tabDrag.current = { id: slot.id, pointerId: event.pointerId, button: event.currentTarget, x: event.clientX, y: event.clientY };
@@ -706,6 +710,9 @@ export function App(props: AppProps) {
                 <button type="button" role="menuitem" disabled={!window.astraGit?.chooseDirectory} onClick={() => { setProjectAddMenuOpen(false); void openLocalProject(); }}>
                   {zh ? '打开本地项目' : 'Open local project'}
                 </button>
+                <button type="button" role="menuitem" onClick={() => { setProjectAddMenuOpen(false); setSshDialogOpen(true); }}>
+                  {zh ? '连接 SSH 工作区' : 'Connect SSH workspace'}
+                </button>
                 {([
                   ['clone', zh ? '克隆仓库' : 'Clone repository'],
                   ['init', zh ? '初始化仓库' : 'Initialize repository'],
@@ -733,6 +740,8 @@ export function App(props: AppProps) {
       </div>
       </div>
       </div>
+      {sshDialogOpen ? <ConnectSshWorkspaceDialog client={props.client} zh={zh} onClose={() => setSshDialogOpen(false)}
+        onConnected={project => { setSshDialogOpen(false); void refresh().then(() => openProject(project)); }} /> : null}
       <MotionPresence>{updateDialogOpen ? <ApplicationUpdateDialog zh={zh} update={applicationUpdates} disabled={updateDisabled} onDismiss={() => setUpdateDialogOpen(false)} /> : null}</MotionPresence>
       <ApplicationErrorDialogHost language={zh ? 'zh-CN' : 'en'} />
     </>

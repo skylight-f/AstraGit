@@ -3,9 +3,10 @@ import { CaretRight } from '@phosphor-icons/react/dist/csr/CaretRight';
 import { FolderOpen } from '@phosphor-icons/react/dist/csr/FolderOpen';
 import { Folders } from '@phosphor-icons/react/dist/csr/Folders';
 import { PencilSimple } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { Terminal } from '@phosphor-icons/react/dist/csr/Terminal';
 import { X } from '@phosphor-icons/react/dist/csr/X';
 import { useId, useState, type ReactNode } from 'react';
-import type { GitAppProject } from '../../api/apiClient.js';
+import { projectAddress, type GitAppProject } from '../../api/apiClient.js';
 import { readProjectGroups, updateProjectGroup, writeProjectGroups, type ProjectGroup } from './projectWorkspacePersistence.js';
 import { reportApplicationError } from '../../ui/ApplicationErrorDialog.js';
 import { Button } from '../../ui/Button.js';
@@ -34,10 +35,10 @@ function ProjectSection({ name, projects, zh, onOpen, onRemove, onEdit }: Projec
     <ul id={listId} hidden={Boolean(name) && collapsed}>
       {projects.map(project => <li key={project.id}>
         <button type="button" className="gitapp-project-row" onClick={() => onOpen(project)}>
-          <span className="gitapp-project-row-icon" aria-hidden="true"><FolderOpen size={16} /></span>
+          <span className="gitapp-project-row-icon" aria-hidden="true">{project.ssh ? <Terminal size={16} /> : <FolderOpen size={16} />}</span>
           <span className="gitapp-project-row-details">
             <strong title={project.name}>{project.name}</strong>
-            <span title={project.localPath}>{project.localPath}</span>
+            <span title={projectAddress(project)}>{projectAddress(project)}</span>
           </span>
           <CaretRight size={16} aria-hidden="true" />
         </button>
@@ -125,7 +126,7 @@ export function ProjectList({ projects, zh, actions, children, onOpen, onRemove 
             <input type="checkbox" checked={draft.projectIds.includes(project.id)} onChange={event => setDraft({
               ...draft, projectIds: event.target.checked ? [...draft.projectIds, project.id] : draft.projectIds.filter(id => id !== project.id),
             })} />
-            <span><strong>{project.name}</strong><small title={project.localPath}>{project.localPath}</small></span>
+            <span><strong>{project.name}</strong><small title={projectAddress(project)}>{projectAddress(project)}</small></span>
             {currentGroup && currentGroup.id !== draft.id && <small title={currentGroup.name}>{currentGroup.name}</small>}
           </label>;
         })}

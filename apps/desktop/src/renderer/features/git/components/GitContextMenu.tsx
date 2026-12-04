@@ -50,6 +50,7 @@ export interface GitMenuConfirmation {
   messageField?: string;
   checkboxLabel?: string;
   danger?: boolean;
+  confirmLabel?: string;
   run: (input: { text: string; message: string; checked: boolean }) => Promise<boolean>;
 }
 export function GitMenuActionDialog(props: { value: GitMenuConfirmation; zh: boolean; onClose: () => void }) {
@@ -113,7 +114,7 @@ export function GitMenuActionDialog(props: { value: GitMenuConfirmation; zh: boo
               }
             }}
           >
-            {props.zh ? '确认' : 'Confirm'}
+            {props.value.confirmLabel ?? (props.zh ? '确认' : 'Confirm')}
           </Button>
         </footer>
       </GitOperationDialog>

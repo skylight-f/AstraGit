@@ -3,6 +3,7 @@ import { useId, useMemo, type ReactNode } from 'react';
 import { splitGitRemoteBranch } from '@astragit/shared';
 import type { ProjectGitRepositorySnapshot } from '../../../api/apiClient.js';
 import { branchPushTarget, changePushDestination, type PushDestinationDraft } from './pushTarget.js';
+import { GitRemoteSignInButton } from './GitRemoteSignInDialog.js';
 
 export function RepositoryPushFields(props: {
   snapshot: ProjectGitRepositorySnapshot;
@@ -11,6 +12,8 @@ export function RepositoryPushFields(props: {
   selectionSummary?: string;
   onChange: (draft: PushDestinationDraft) => void;
   onSelect?: (branches: string[], checked: boolean) => void;
+  onSignIn?: (remote: string, url: string) => void;
+  sessionCredentialUrls?: string[];
   zh: boolean;
   disabled: boolean;
   children?: ReactNode;
@@ -44,6 +47,8 @@ export function RepositoryPushFields(props: {
         />
       </label>
       {pushUrl && <p className="project-git-remote-url" title={pushUrl}>{pushUrl}</p>}
+      {pushUrl ? <GitRemoteSignInButton url={pushUrl} sessionCredentialUrls={props.sessionCredentialUrls} disabled={props.disabled} zh={zh}
+        onSignIn={props.onSignIn && (() => props.onSignIn?.(draft.remote, pushUrl))} /> : null}
     </fieldset>
     <fieldset disabled={props.disabled || !draft.remote} className="project-git-sync-options" aria-label={onSelect ? branchesLabel : undefined}>
       {!onSelect ? <legend>{branchesLabel}</legend> : null}

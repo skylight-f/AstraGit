@@ -27,7 +27,7 @@ export function registerProjectImportRoutes(server: FastifyInstance, projects: P
     try {
       const root = await scanRoot(request.body?.root);
       const { directories, skipped } = await scanGitProjectDirectories(root, controller.signal);
-      const registered = new Set(projects.list().map(project => canonicalProjectPath(project.localPath)));
+      const registered = new Set(projects.list().flatMap(project => project.ssh ? [] : [canonicalProjectPath(project.localPath)]));
       return {
         root,
         items: directories.map(localPath => ({ localPath, name: basename(localPath), alreadyAdded: registered.has(localPath) })),

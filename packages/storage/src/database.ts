@@ -76,7 +76,7 @@ export class AstraGitDatabase implements AstraGitDatabasePort, AstraGitDatabaseW
 
   afterCommit(callback: CommitNotification): void {
     this.assertWritable();
-    if (!this.db.isTransaction) throw new Error('afterCommit requires a pending write transaction.');
+    if (!this.hasOpenTransaction()) throw new Error('afterCommit requires a pending write transaction.');
     this.afterCommitCallbacks.push(callback);
   }
 
@@ -132,12 +132,10 @@ export class AstraGitDatabase implements AstraGitDatabasePort, AstraGitDatabaseW
       return result;
     } catch (error) {
       this.afterCommitCallbacks.length = 0;
-      if (this.db.isTransaction) {
-        try {
-          this.db.exec('ROLLBACK');
-        } catch (rollbackError) {
-          throw new AggregateError([error, this.enterWriteFault('durable_transaction_rollback', rollbackError, 'commit_unknown')], 'SQLite operation and rollback failed.');
-        }
+      try {
+        if (this.hasOpenTransaction()) this.db.exec('ROLLBACK');
+      } catch (rollbackError) {
+        throw new AggregateError([error, this.enterWriteFault('durable_transaction_rollback', rollbackError, 'commit_unknown')], 'SQLite operation and rollback failed.');
       }
       throw this.captureWriteFailure('durable_transaction', error) ?? error;
     } finally {
@@ -179,7 +177,7 @@ export class AstraGitDatabase implements AstraGitDatabasePort, AstraGitDatabaseW
   discardAndClose(): void {
     if (this.closed) return;
     try {
-      if (this.db.isTransaction) this.db.exec('ROLLBACK');
+      if (this.hasOpenTransaction()) this.db.exec('ROLLBACK');
     } finally {
       this.afterCommitCallbacks.length = 0;
       this.db.close();
@@ -188,20 +186,19 @@ export class AstraGitDatabase implements AstraGitDatabasePort, AstraGitDatabaseW
   }
 
   private ensurePendingTransaction(): void {
-    if (this.db.isTransaction) return;
     try {
-      this.db.exec('BEGIN IMMEDIATE');
+      if (!this.hasOpenTransaction()) this.db.exec('BEGIN IMMEDIATE');
     } catch (error) {
       throw this.captureWriteFailure('begin', error) ?? error;
     }
   }
 
   private commitPendingTransaction(): CommitNotification[] {
-    if (!this.db.isTransaction) {
-      if (this.afterCommitCallbacks.length) throw this.enterWriteFault('after_commit_ownership', 'Missing transaction', 'commit_unknown');
-      return [];
-    }
     try {
+      if (!this.hasOpenTransaction()) {
+        if (this.afterCommitCallbacks.length) throw this.enterWriteFault('after_commit_ownership', 'Missing transaction', 'commit_unknown');
+        return [];
+      }
       this.db.exec('COMMIT');
     } catch (error) {
       throw this.enterWriteFault('commit', error, 'commit_unknown');
@@ -221,7 +218,7 @@ export class AstraGitDatabase implements AstraGitDatabasePort, AstraGitDatabaseW
   }
 
   private assertOpen(): void {
-    if (this.closed || !this.db.isOpen) throw new Error('AstraGit SQLite is closed.');
+    if (this.closed || this.db.isOpen === false) throw new Error('AstraGit SQLite is closed.');
   }
 
   private assertWritable(): void {
@@ -237,22 +234,35 @@ export class AstraGitDatabase implements AstraGitDatabasePort, AstraGitDatabaseW
   private enterWriteFault(operation: string, cause: unknown, kind: WriteFaultKind): StorageWriteFaultError {
     if (this.writeFailure) return this.writeFailure;
     let readsAvailable = kind !== 'integrity_error';
-    if (this.db.isTransaction) {
-      try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        readsAvailable = false;
-      }
+    try {
+      if (this.hasOpenTransaction()) this.db.exec('ROLLBACK');
+    } catch {
+      readsAvailable = false;
     }
     this.afterCommitCallbacks.length = 0;
     this.writeFailure = new StorageWriteFaultError(kind, operation, readsAvailable, cause);
     return this.writeFailure;
   }
+
+  private hasOpenTransaction(): boolean {
+    if (typeof this.db.isTransaction === 'boolean') return this.db.isTransaction;
+    // Older Node releases do not expose sqlite3_get_autocommit. A deferred BEGIN
+    // is rejected inside an existing transaction, and otherwise takes no lock.
+    try {
+      this.db.exec('BEGIN DEFERRED');
+    } catch (error) {
+      const failure = error as { code?: string; errcode?: number; message?: string };
+      if (failure.code === 'ERR_SQLITE_ERROR' && failure.errcode === 1 && failure.message === 'cannot start a transaction within a transaction') return true;
+      throw error;
+    }
+    this.db.exec('ROLLBACK');
+    return false;
+  }
 }
 
 const applicationId = 0x41535447; // ASTG
 
-export async function createAstraGitDatabase(filePath: string): Promise<AstraGitDatabase> {
+export async function createAstraGitDatabase(filePath: string, host: 'desktop' | 'ssh' = 'desktop'): Promise<AstraGitDatabase> {
   await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
   const native = new DatabaseSync(filePath);
   const db = new AstraGitDatabase(native);
@@ -263,7 +273,15 @@ export async function createAstraGitDatabase(filePath: string): Promise<AstraGit
     const journalMode = native.prepare('PRAGMA journal_mode = WAL').get();
     if (String(journalMode?.journal_mode).toLowerCase() !== 'wal') throw new Error('AstraGit SQLite requires WAL.');
     native.exec('PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA wal_autocheckpoint = 1000');
-    native.enableDefensive(true);
+    if (typeof native.enableDefensive === 'function') {
+      native.enableDefensive(true);
+    } else if (host === 'ssh') {
+      // This database belongs to the SSH worker. Its command handlers expose
+      // application operations and bind input values to app-defined statements.
+      native.exec('PRAGMA trusted_schema = OFF; PRAGMA writable_schema = OFF');
+    } else {
+      throw new Error('AstraGit desktop storage requires SQLite defensive mode.');
+    }
     db.durableTransactionSync(() => {
       db.execute(`PRAGMA application_id = ${applicationId}`);
       db.execute(`CREATE TABLE IF NOT EXISTS schema_migrations (

@@ -33,13 +33,15 @@ import { describeUserFacingError, splitGitRemoteBranch } from '@astragit/shared'
 import { gitFailureCode, gitFailureContext, gitFailureTitle, gitOperationBusyState } from './gitOperationFeedback.js';
 import { createApplyStashConfirmation } from '../stash/applyStashConfirmation.js';
 import { usePushBatch } from '../repository/usePushBatch.js';
+import { defaultRemote } from '../repository/pushTarget.js';
+import type { GitRemoteSignInTarget } from '../repository/GitRemoteSignInDialog.js';
 import { submoduleRelativePath } from '../repository/submoduleNavigation.js';
 import type { BranchKind, BusyState, ChangeStage, ExecutionOutcome, GitContextEvent, GitContextTarget, GitDiffOptions, OperationTone, ProjectGitWorkbenchProps, PushSelection } from './gitWorkbenchTypes.js';
 
 const projectGitViewPreferences = new Map<string, { repositoryId: string; searchQuery: string }>();
 const historyOrderPreferenceKey = 'astragit.git.history-order.v1';
 
-export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
+export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSignIn: () => void, onGitRemoteSignIn: (target: GitRemoteSignInTarget) => void) {
   const zh = props.language === 'zh-CN';
   const sourceView = props.sourceView;
   const sourceVisible = Boolean(sourceView?.visible);
@@ -54,6 +56,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
   currentSnapshot.current = snapshot;
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(() => (snapshot ? 'ready' : 'loading'));
   const [error, setError] = useState<unknown>(null);
+  const [sshSignInError, setSshSignInError] = useState<unknown>(null);
   const [conflictAction, setConflictAction] = useState<{ repositoryId: string; action: ProjectGitAction; result: ProjectGitActionResponse['result'] } | null>(null);
   const [checkoutNotice, setCheckoutNotice] = useState<{ repositoryId: string; branch: string; savedStash: string } | null>(null);
   // errorMessage() reports the original failure once; this state is its inline summary.
@@ -431,13 +434,18 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
       if (version !== requestVersionRef.current) return false;
       setSnapshot(next);
       setInitialChanges(null);
+      setSshSignInError(null);
       setSelectedRepositoryId((current) => (next.repositories.some((repository) => repository.id === current) ? current : (next.repositories[0]?.id ?? '')));
       setLoadState('ready');
       return true;
     } catch (reason) {
       if (version === requestVersionRef.current) {
         setLoadState('error');
-        setError(currentSnapshot.current ? errorMessage(reason, zh) : reason);
+        if (props.project.ssh && gitFailureCode(reason) === 'ASTRAGIT_SSH_WORKSPACE_AUTH_REQUIRED') setSshSignInError(reason);
+        else {
+          setSshSignInError(null);
+          setError(currentSnapshot.current ? errorMessage(reason, zh) : reason);
+        }
       }
       return false;
     }
@@ -583,7 +591,20 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
         setFileQuery('');
         setTab('changes');
       };
-      const recovery = code === 'ASTRAGIT_GIT_FLOW_CHECKOUT_BLOCKED'
+      const needsSshSignIn = props.project.ssh && code === 'ASTRAGIT_SSH_WORKSPACE_AUTH_REQUIRED';
+      if (needsSshSignIn) setSshSignInError(reason);
+      const needsGitSignIn = props.project.ssh && ['ASTRAGIT_GIT_AUTH_REQUIRED', 'ASTRAGIT_GIT_WINDOWS_CREDENTIAL_STORE'].includes(code ?? '');
+      const remoteName = needsGitSignIn && (failureAction.type === 'fetch' || failureAction.type === 'pull' || failureAction.type === 'push')
+        ? failureAction.remote ?? (failureAction.type !== 'fetch' || repository.snapshot.remotes.length === 1 ? defaultRemote(repository.snapshot) : '') : '';
+      const direction = failureAction.type === 'push' ? 'push' : 'fetch';
+      const remote = repository.snapshot.remoteDetails?.find(item => item.name === remoteName);
+      const remoteUrl = (direction === 'push' ? remote?.pushUrl : remote?.fetchUrl) ?? '';
+      const recovery = needsSshSignIn
+        ? [{ label: zh ? '重新登录 SSH' : 'Sign in to SSH', onClick: () => { closeOperationDialogs(); onSshSignIn(); } }]
+        : /^https?:\/\//iu.test(remoteUrl)
+        ? [{ label: zh ? '登录 Git 远端…' : 'Sign in to Git remote…', onClick: () => onGitRemoteSignIn({ repositoryId: repository.id, repositoryName: repository.name, remote: remoteName, url: remoteUrl, direction }) },
+          { label: zh ? '刷新仓库状态' : 'Refresh repository', onClick: async () => { await loadWorkbench(); } }]
+        : code === 'ASTRAGIT_GIT_FLOW_CHECKOUT_BLOCKED'
         ? [{ label: zh ? '查看本地更改' : 'Review local changes', onClick: reviewFiles }, { label: zh ? '贮藏本地修改…' : 'Stash local changes…', onClick: () => { closeOperationDialogs(); setSelectedRepositoryId(repository.id); setStashRepositoryId(repository.id); } }]
         : ['ASTRAGIT_GIT_FLOW_PAUSED', 'ASTRAGIT_GIT_FLOW_INTEGRATION', 'ASTRAGIT_GIT_FLOW_CONFLICT'].includes(code ?? '')
         ? [{ label: zh ? '查看冲突与整合状态' : 'Review conflicts and integration', onClick: reviewFiles }]
@@ -664,13 +685,19 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
   async function launchRepositoryFile(repository: ProjectGitRepositoryWorkbenchItem, path: string, intent: 'open' | 'reveal' | 'edit-ignore-rule'): Promise<void> {
     setError(null);
     try {
+      if (props.project.ssh) {
+        const location = await props.client.loadSshWorkspaceFileLocation(props.project.id, repository.id, path, intent);
+        await navigator.clipboard.writeText(location.path);
+        return;
+      }
       const launch = window.astraGit?.performFileAction;
       if (!launch) throw Object.assign(new Error('此操作需要 AstraGit 桌面应用。'), { code: 'ASTRAGIT_GIT_FILE_ACTION_UNAVAILABLE' });
       const result = await launch({ projectId: props.project.id, repositoryId: repository.id, path, intent });
       if (!result.ok) throw result.error;
     } catch (reason) {
       const titles = { open: ['无法在外部打开', 'Could not open externally'], reveal: ['无法在 Finder 中定位', 'Could not reveal in Finder'], 'edit-ignore-rule': ['无法编辑匹配规则', 'Could not edit the matching rule'] };
-      setError(errorMessage(reason, zh, { title: titles[intent][zh ? 0 : 1] }));
+      const title = props.project.ssh ? (zh ? '无法复制远程路径' : 'Could not copy the remote path') : titles[intent][zh ? 0 : 1];
+      setError(errorMessage(reason, zh, { title }));
     }
   }
 
@@ -718,9 +745,10 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
           if (value.type === 'cherry_pick' || value.type === 'revert') { setReplayRequest({ repository, kind: value.type, revision: value.revision }); return; }
           // A conflict is a confirmed pause, so reveal the conflict editor instead of offering to run the action again.
           if (confirmation) {
-            const paths = value.type === 'discard' ? value.paths : undefined;
+            const paths = value.type === 'discard' || value.type === 'delete_untracked' ? value.paths : undefined;
             const scope = paths ? repository.name : `${repository.name} · ${target.ref}`;
-            setMenuConfirmation({ title, description: `${scope}\n${confirmation}`, paths, danger, run: async () => (await execute(repository, value, title)) !== null });
+            const confirmLabel = value.type === 'delete_untracked' ? label('删除', 'Delete') : undefined;
+            setMenuConfirmation({ title, description: `${scope}\n${confirmation}`, paths, danger, confirmLabel, run: async () => (await execute(repository, value, title)) !== null });
           }
           else return execute(repository, value, title).then(() => {});
         },
@@ -769,16 +797,28 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
         items.push({ label: label('工作区代码归属…', 'Working tree blame…'), run: () => setFileHistoryRequest({ repository, path: target.ref, view: 'blame' }) });
       }
       if (target.kind !== 'stage') {
-        items.push({ label: multiple ? label('使用默认应用打开当前文件', 'Open current file with default app') : label('使用默认应用打开', 'Open with default app'), run: fileAction(target.ref, 'open') });
-        items.push({ label: multiple ? label('在 Finder 中定位当前文件', 'Reveal current file in Finder') : label('在 Finder 中定位', 'Reveal in Finder'), run: fileAction(target.ref, 'reveal') });
+        if (props.project.ssh) {
+          items.push({ label: label('复制远程路径', 'Copy remote path'), run: fileAction(target.ref, 'open') });
+        } else {
+          items.push({ label: multiple ? label('使用默认应用打开当前文件', 'Open current file with default app') : label('使用默认应用打开', 'Open with default app'), run: fileAction(target.ref, 'open') });
+          items.push({ label: multiple ? label('在 Finder 中定位当前文件', 'Reveal current file in Finder') : label('在 Finder 中定位', 'Reveal in Finder'), run: fileAction(target.ref, 'reveal') });
+        }
         const untracked = files.filter(file => file.indexStatus === '?').map(file => file.path);
         items.push({ label: multiple ? label(`忽略所选未跟踪项 (${untracked.length})…`, `Ignore selected untracked items (${untracked.length})…`) : label('忽略…', 'Ignore…'), disabled: busy !== null || !untracked.length, run: () => setIgnoreRequest({ repository, paths: untracked, directory: target.kind === 'directory' ? target.ref : undefined }) });
       }
       const trackedPaths = target.kind === 'directory' ? [target.ref] : paths.filter(path => files.some(file => file.path === path && file.indexStatus !== '?' && file.indexStatus !== 'D'));
       items.push({ label: target.kind === 'directory' ? label('停止跟踪此目录…', 'Stop tracking this directory…') : paths.length > 1 ? label(`停止跟踪所选已跟踪文件 (${trackedPaths.length})…`, `Stop tracking selected tracked files (${trackedPaths.length})…`) : label('停止跟踪…', 'Stop tracking…'), disabled: busy !== null || !trackedPaths.length, run: () => setStopTrackingRequest({ repository, paths: trackedPaths }) });
       if (target.stage !== 'staged') {
-        const tracked = paths.filter((path) => files.some((file) => file.path === path && file.indexStatus !== '?'));
-        action(
+        const untracked = target.kind === 'file' ? paths.filter(path => files.some(file => file.path === path && file.category === 'untracked' && !file.path.endsWith('/'))) : [];
+        if (untracked.length) action(
+          multiple ? label(`删除 ${untracked.length} 个所选未跟踪文件…`, `Delete ${untracked.length} selected untracked files…`) : label('删除文件…', 'Delete file…'),
+          { type: 'delete_untracked', paths: untracked },
+          label('将从工作区永久删除下列文件。', 'Permanently delete the files listed below from the working tree.'),
+          true,
+          sourceLocked,
+        );
+        const tracked = paths.filter(path => !untracked.includes(path) && files.some(file => file.path === path && file.indexStatus !== '?'));
+        if (tracked.length || !untracked.length) action(
           multiple ? label(`丢弃所选未暂存修改 (${tracked.length})…`, `Discard selected unstaged changes (${tracked.length})…`) : label('丢弃未暂存修改…', 'Discard unstaged changes…'),
           { type: 'discard', paths: tracked },
           label(`将 ${tracked.length} 个已跟踪文件恢复为暂存区内容。未跟踪文件不会被删除。此操作无法撤销。`, `Restore ${tracked.length} tracked files from the index. Untracked files are kept. This cannot be undone.`),
@@ -887,7 +927,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
       items.push({ label: label('导出源码存档…', 'Export source archive…'), disabled: !repository.snapshot.headSha, run: () => setArchiveRequest({ repository }) });
       items.push({ label: label('文件历史与代码归属…', 'File history and blame…'), run: () => setFileHistoryRequest({ repository }) });
       items.push({ label: label('交互变基…', 'Interactive rebase…'), disabled: busy !== null || !repository.snapshot.headSha || Boolean(repository.snapshot.integrationState), run: () => setInteractiveRebase({ repository }) });
-      items.push({ label: label('在 Finder 中定位仓库', 'Reveal repository in Finder'), run: fileAction('', 'reveal') });
+      items.push({ label: props.project.ssh ? label('复制远程仓库路径', 'Copy remote repository path') : label('在 Finder 中定位仓库', 'Reveal repository in Finder'), run: fileAction('', 'reveal') });
       items.push({ label: label('修订上次提交…', 'Amend last commit…'), disabled: busy !== null || !repository.snapshot.headSha || Boolean(repository.snapshot.integrationState) || repository.snapshot.conflictFiles.length > 0 || !repository.snapshot.indexFingerprint, run: () => openAmend(repository) });
       items.push({ label: label('外部工具设置…', 'External tool settings…'), disabled: busy !== null, run: () => setExternalToolRequest({ repository }) });
       items.push({ label: 'Git Flow…', disabled: busy !== null, run: () => setFlowRequest({ repository }) });
@@ -1015,6 +1055,11 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
     else setHistoryReload(value => value + 1);
   }
 
+  function refreshAfterSshSignIn(): void {
+    projectGitWorkbenchCacheEntry(props.client, props.project.id).request = null;
+    refreshWorkbench();
+  }
+
   function finishStageReview(decision: GitStageDecision): void {
     const request = stageRequestRef.current;
     stageRequestRef.current = null;
@@ -1137,7 +1182,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
       stagePreferenceNotice, stageRequest, stopOperation, stopPush: pushBatch.stop,
     },
     workspace: {
-      error, fileQuery, ignoredQuery, initialChanges, loadState, loadWorkbench, refreshWorkbench, reportWorkbenchError,
+      error, fileQuery, ignoredQuery, initialChanges, loadState, loadWorkbench, refreshAfterSshSignIn, refreshWorkbench, reportWorkbenchError, sshSignInError,
       requestVersionRef, setFileQuery, setIgnoredQuery, setSnapshot, setSourceTarget, snapshot,
       sourceCommands, sourceLocked, sourceView, sourceVisible, zh,
     },

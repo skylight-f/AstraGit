@@ -5,6 +5,7 @@ import '../workbench/gitWorkspace.css';
 import { gitBranchNameIssue, splitGitRemoteBranch } from '@astragit/shared';
 import type { GitBranchManagementRequest } from '../branches/GitBranchManagementDialog.js';
 import { RepositoryPushFields } from './RepositoryPushFields.js';
+import { GitRemoteSignInButton } from './GitRemoteSignInDialog.js';
 import './repositorySyncDialog.css';
 import { branchPushTarget, createPushDraft, defaultRemote, type PushDestinationDraft } from './pushTarget.js';
 import { repositoryColor } from './repositoryColor.js';
@@ -1178,6 +1179,7 @@ export function PullDialog(props: {
   onStop: CancelGitAction;
   onStopError: (reason: unknown) => void;
   onClose: () => void;
+  onSignIn?: (remote: string, url: string) => void;
   onExecute: (repository: ProjectGitRepositoryWorkbenchItem, action: ProjectGitAction, label: string) => Promise<ExecutionOutcome>;
 }) {
   const initial = defaultPullTarget(props.repository);
@@ -1192,6 +1194,7 @@ export function PullDialog(props: {
   const activeAction = props.busy?.repositoryId === props.repository.id ? props.busy.action : undefined;
   const branches = props.repository.snapshot.remoteBranches.filter((ref) => ref.startsWith(remote + '/') && !ref.endsWith('/HEAD')).map((ref) => ref.slice(remote.length + 1));
   const selectedBranch = branches.includes(branch) ? branch : '';
+  const remoteUrl = props.repository.snapshot.remoteDetails?.find(item => item.name === remote)?.fetchUrl ?? '';
   return (
     <GitOperationDialog className="project-git-reference-dialog project-git-sync-dialog" onDismiss={props.onClose} dismissDisabled={locked} role="dialog" aria-label={props.zh ? '拉取' : 'Pull'}>
         <GitSyncDialogHeading icon={ArrowDown} title={props.zh ? '拉取' : 'Pull'} detail={props.repository.name} />
@@ -1210,7 +1213,9 @@ export function PullDialog(props: {
                 options={props.repository.snapshot.remotes.map((name) => ({ value: name, label: name }))}
               />
             </label>
-            <p className="project-git-remote-url">{props.repository.snapshot.remoteDetails?.find((item) => item.name === remote)?.fetchUrl}</p>
+            <p className="project-git-remote-url">{remoteUrl}</p>
+            <GitRemoteSignInButton url={remoteUrl} sessionCredentialUrls={props.repository.sessionCredentialUrls} zh={props.zh} disabled={locked}
+              onSignIn={props.onSignIn && (() => props.onSignIn?.(remote, remoteUrl))} />
             <label>
               <span>{props.zh ? '要拉取的远程分支' : 'Remote branch'}</span>
               <span className="project-git-sync-branch-input">
@@ -1318,6 +1323,7 @@ export function PushDialog(props: {
   results: Array<{ repositoryId: string; repositoryName: string; tone: OperationTone; message: string }>;
   onClose: () => void;
   onPush: (selections: PushSelection[], forceWithLease: boolean, pushTags: boolean) => Promise<void>;
+  onSignIn?: (repository: ProjectGitRepositoryWorkbenchItem, remote: string, url: string) => void;
 }) {
   const [repositoryId, setRepositoryId] = useState(props.selectedRepository?.id ?? props.repositories[0]?.id ?? '');
   const repository = props.repositories.find((item) => item.id === repositoryId);
@@ -1375,6 +1381,8 @@ export function PushDialog(props: {
                 draft={draft}
                 selectedBranches={checked.filter(item => item.repositoryId === repositoryId).map(item => item.sourceBranch)}
                 selectionSummary={selectionSummary}
+                sessionCredentialUrls={repository.sessionCredentialUrls}
+                onSignIn={props.onSignIn && ((remote, url) => props.onSignIn?.(repository, remote, url))}
                 onChange={next => setDrafts(current => ({ ...current, [repositoryId]: next }))}
                 onSelect={(branches, select) => {
                   setDrafts(current => ({ ...current, [repositoryId]: draft }));

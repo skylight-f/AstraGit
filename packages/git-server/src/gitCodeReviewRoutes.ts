@@ -1,16 +1,14 @@
 import type { FastifyInstance } from 'fastify';
-import type { GitCodeReviewInput, GitCodeReviewEvent } from '@astragit/git-core';
+import type { GitCodeReviewInput, GitCodeReviewEvent, GitCodeReviewScope } from '@astragit/git-core';
 import { PassThrough } from 'node:stream';
-import type { ProjectStore } from './projectStore.js';
-import type { ProjectGitWorkbenchService } from './projectGitWorkbenchService.js';
 import type { GitModelTextTask, GitModelTextEvents } from './gitModelTextGeneration.js';
 import { createReviewReportStream, createReviewThinkingStream } from './gitCodeReviewStream.js';
-import { captureReviewScope, collectReviewContext, parseReviewInput, parseReviewReport, reviewFailure } from './gitCodeReview.js';
+import { type collectReviewContext, parseReviewInput, parseReviewReport, reviewFailure } from './gitCodeReview.js';
 
 export function registerGitCodeReviewRoutes(server: FastifyInstance, dependencies: {
-  projects: ProjectStore;
-  workbench: ProjectGitWorkbenchService;
   redact: (text: string) => { text: string; redacted: boolean };
+  loadScope: (projectId: string, input: GitCodeReviewInput, signal: AbortSignal) => Promise<GitCodeReviewScope>;
+  loadContext: (projectId: string, input: GitCodeReviewInput, signal: AbortSignal) => Promise<Awaited<ReturnType<typeof collectReviewContext>> & { scope: GitCodeReviewScope }>;
   generate: (input: GitCodeReviewInput, task: GitModelTextTask, signal: AbortSignal, events: GitModelTextEvents) => Promise<{ message: string; model: string }>;
 }) {
   const active = new Map<string, AbortController>();
@@ -51,10 +49,9 @@ export function registerGitCodeReviewRoutes(server: FastifyInstance, dependencie
           if (active.has(key)) throw reviewFailure('评审请求正在执行，请勿重复提交。');
           active.set(key, controller);
         }
-        const capture = await captureReviewScope(dependencies.projects, dependencies.workbench, request.params.projectId, input, controller.signal);
-        if (checkOnly) return capture.scope;
-        const context = await collectReviewContext(capture, input, dependencies.redact, controller.signal);
-        emit({ type: 'scope', scope: { ...capture.scope, limitations: context.limitations } });
+        if (checkOnly) return dependencies.loadScope(request.params.projectId, input, controller.signal);
+        const context = await dependencies.loadContext(request.params.projectId, input, controller.signal);
+        emit({ type: 'scope', scope: { ...context.scope, limitations: context.limitations } });
         const text = createReviewReportStream(context.repositories, dependencies.redact, emit);
         const thinking = createReviewThinkingStream(dependencies.redact, value => emit({ type: 'thinking', text: value }));
         controller.signal.throwIfAborted();
@@ -62,10 +59,10 @@ export function registerGitCodeReviewRoutes(server: FastifyInstance, dependencie
         try {
           result = await dependencies.generate(input, context.task, controller.signal, { onText: text, onThinking: value => thinking.push(value) });
         } finally { thinking.finish(); }
-        const after = await captureReviewScope(dependencies.projects, dependencies.workbench, request.params.projectId, input, controller.signal);
-        if (after.scope.fingerprint !== capture.scope.fingerprint) throw reviewFailure('评审期间代码或范围已变化，请重新评审。');
+        const after = await dependencies.loadScope(request.params.projectId, input, controller.signal);
+        if (after.fingerprint !== context.scope.fingerprint) throw reviewFailure('评审期间代码或范围已变化，请重新评审。');
         const report = parseReviewReport(dependencies.redact(result.message).text, context.repositories);
-        return { ...capture.scope, ...report, limitations: context.limitations, model: result.model, reviewedAt: new Date().toISOString(), mode: input.mode };
+        return { ...context.scope, ...report, limitations: context.limitations, model: result.model, reviewedAt: new Date().toISOString(), mode: input.mode };
       };
       const cleanup = () => {
         if (key && active.get(key) === controller) active.delete(key);

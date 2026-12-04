@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { MagnifyingGlass } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
 import { FolderOpen } from '@phosphor-icons/react/dist/csr/FolderOpen';
-import type { ProjectRecord } from '../../api/apiClient.js';
+import { projectAddress, type ProjectRecord } from '../../api/apiClient.js';
 import { searchWorkspace } from './workspaceSearchState.js';
 
 export function WorkspaceSearch(props: {
@@ -69,7 +69,7 @@ export function WorkspaceSearch(props: {
             <FolderOpen aria-hidden="true" />
             <span>
               <strong title={project.name}>{project.name}</strong>
-              <small title={project.localPath}>{project.localPath}</small>
+              <small title={projectAddress(project)}>{projectAddress(project)}</small>
             </span>
           </div>
         ))}

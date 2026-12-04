@@ -14,7 +14,7 @@ import { GitContextMenu, GitMenuActionDialog } from '../components/GitContextMen
 import { GitPaneSeparator, GitSidebarSeparator } from '../components/GitPaneSeparator.js';
 import { stagedCommitUnits } from '../changes/sourceGitState.js';
 import { ProjectSourceChanges } from '../changes/ProjectSourceChanges.js';
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArchiveIcon as Archive } from '@phosphor-icons/react/dist/csr/Archive';
 import { ArrowsClockwiseIcon as ArrowsClockwise } from '@phosphor-icons/react/dist/csr/ArrowsClockwise';
@@ -23,9 +23,12 @@ import { FolderIcon as Folder } from '@phosphor-icons/react/dist/csr/Folder';
 import { GearSixIcon as GearSix } from '@phosphor-icons/react/dist/csr/GearSix';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/csr/GitBranch';
 import { TagIcon as Tag } from '@phosphor-icons/react/dist/csr/Tag';
+import { Terminal } from '@phosphor-icons/react/dist/csr/Terminal';
 import { SearchInput, Select } from '../../../ui/FormControls.js';
 import { WarningCircleIcon as WarningCircle } from '@phosphor-icons/react/dist/csr/WarningCircle';
-import type { GitHistorySearchField } from '../../../api/apiClient.js';
+import { projectAddress, type GitHistorySearchField } from '../../../api/apiClient.js';
+import { ConnectSshWorkspaceDialog } from '../../projects/ConnectSshWorkspaceDialog.js';
+import { GitRemoteSignInDialog, type GitRemoteSignInTarget } from '../repository/GitRemoteSignInDialog.js';
 import { Button } from '../../../ui/Button.js';
 import { ModalPortal } from '../../../ui/ModalPortal.js';
 import { ProjectGitDiffWindow } from '../diff/ProjectGitDiffViewer.js';
@@ -61,6 +64,9 @@ import { useProjectGitWorkbench } from './useProjectGitWorkbench.js';
 import { ProjectGitInitialChanges } from './ProjectGitInitialChanges.js';
 
 export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
+  const [sshReconnectOpen, setSshReconnectOpen] = useState(false);
+  const [gitRemoteSignIn, setGitRemoteSignIn] = useState<GitRemoteSignInTarget | null>(null);
+  const openSshSignIn = () => setSshReconnectOpen(true);
   const {
     selection: {
       activeSidebarReference, activeStash, activeStashRef, checkoutSidebarBranch, repositories,
@@ -103,11 +109,14 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
       stagePreferenceNotice, stageRequest, stopOperation, stopPush,
     },
     workspace: {
-      error, fileQuery, ignoredQuery, initialChanges, loadState, loadWorkbench, refreshWorkbench, reportWorkbenchError,
+      error, fileQuery, ignoredQuery, initialChanges, loadState, loadWorkbench, refreshAfterSshSignIn, refreshWorkbench, reportWorkbenchError, sshSignInError,
       requestVersionRef, setFileQuery, setIgnoredQuery, setSnapshot, setSourceTarget, snapshot,
       sourceCommands, sourceLocked, sourceView, sourceVisible, zh,
     },
-  } = useProjectGitWorkbench(props);
+  } = useProjectGitWorkbench(props, openSshSignIn, setGitRemoteSignIn);
+  const sshSignInLabel = zh ? '重新登录 SSH' : 'Sign in to SSH';
+  const sshAddress = props.project.ssh ? projectAddress(props.project) : null;
+  const needsSshSignIn = sshSignInError !== null;
 
   const historyReferences = tab === 'log' && selectedRepository ? ([
     ['heads', zh ? '本地' : 'Local', selectedRepository.snapshot.localBranches],
@@ -120,10 +129,11 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
   const missingHistoryRef = historyRef && historyRef !== 'HEAD' && !historyReferences.some(ref => ref.value === historyRef);
 
   let workbenchState: ReactNode = null;
-  if (!snapshot) {
+  if (!snapshot || needsSshSignIn) {
     workbenchState = (
       <ProjectGitInitialChanges changes={initialChanges} zh={zh}
-        error={loadState === 'error' ? (error ?? (zh ? '无法读取项目 Git 状态。' : 'Could not load project Git status.')) : null}
+        error={sshSignInError ?? (loadState === 'error' ? (error ?? (zh ? '无法读取项目 Git 状态。' : 'Could not load project Git status.')) : null)}
+        recovery={needsSshSignIn ? { label: sshSignInLabel, onClick: openSshSignIn } : undefined}
         onRetry={refreshWorkbench} />
     );
   } else if (repositories.length === 0) {
@@ -139,7 +149,8 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
     );
   }
 
-  const commandsDisabled = busy !== null || sourceLocked;
+  const commandsBusy = busy !== null || sourceLocked;
+  const commandsDisabled = commandsBusy || needsSshSignIn;
   const toolbar = (
     <header className="project-git-toolbar git-command-toolbar" aria-label={zh ? 'Git 工具栏' : 'Git toolbar'}>
       <Button size="compact" variant="ghost" data-desktop-menu-command="commit" disabled={!selectedRepository || commandsDisabled} onClick={openToolbarCommit}>
@@ -351,20 +362,30 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
         </section>
       ) : null}
 
-      {props.commandHost && (props.commitViewNavigation || sourceVisible || !snapshot || !workbenchState) ? createPortal(
+      {props.commandHost && (props.commitViewNavigation || sourceVisible || !snapshot || !workbenchState || needsSshSignIn) ? createPortal(
         <div className="git-command-strip">
           {props.commitViewNavigation}
+          {sshAddress ? <Button className="git-ssh-connection" size="compact" variant="ghost" disabled={commandsBusy}
+            aria-label={`${sshSignInLabel} · ${sshAddress}`} title={sshAddress} onClick={openSshSignIn}>
+            <Terminal aria-hidden="true" />
+            <span>{sshAddress}</span>
+          </Button> : null}
           {toolbar}
         </div>,
         props.commandHost,
       ) : null}
+      {sshReconnectOpen && props.project.ssh ? <ConnectSshWorkspaceDialog client={props.client} zh={zh} reconnect={{ ...props.project.ssh, projectId: props.project.id }}
+        onClose={() => setSshReconnectOpen(false)} onConnected={() => {
+          setSshReconnectOpen(false);
+          refreshAfterSshSignIn();
+        }} /> : null}
       {sourceView && snapshot ? (
-        <div className="project-git-source-view" hidden={!sourceVisible}>
+        <div className="project-git-source-view" hidden={!sourceVisible || needsSshSignIn}>
           <ProjectSourceChanges
             project={props.project}
             client={props.client}
             language={props.language}
-            active={sourceView.active}
+            active={sourceView.active && !needsSshSignIn}
             commitModels={props.commitModels}
             onOpenModelSettings={props.onOpenModelSettings}
             onBusyChange={sourceView.onBusyChange}
@@ -380,13 +401,13 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
             onSelectRepository={setSelectedRepositoryId}
             onStageAction={execute}
             onAmend={openAmend}
-            repositoryCommandBusy={busy !== null}
+            repositoryCommandBusy={busy !== null || needsSshSignIn}
             commandsRef={sourceCommands}
             onCommandTargetChange={setSourceTarget}
           />
         </div>
       ) : null}
-      {workbenchState ? (!sourceVisible || !snapshot ? workbenchState : null) : (
+      {workbenchState ? (!sourceVisible || !snapshot || needsSshSignIn ? workbenchState : null) : (
       <div className="project-git-browser-layout" data-view={tab} hidden={sourceVisible}>
         <aside className="project-git-navigator" aria-label={zh ? 'Git 导航' : 'Git navigation'}>
           <section className="git-history-repositories" aria-label={zh ? '仓库导航' : 'Repository navigation'}>
@@ -658,7 +679,7 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
               onReplay={(repository, kind, revision, mainline) => setReplayRequest({ repository, kind, revision, mainline })}
             />
           ) : tab === 'ignored' ? (
-            selectedRepository ? <GitIgnoredFiles key={selectedRepository.id} projectId={props.project.id} repository={selectedRepository} client={props.client} zh={zh} query={ignoredQuery} busy={busy !== null}
+            selectedRepository ? <GitIgnoredFiles key={selectedRepository.id} projectId={props.project.id} repository={selectedRepository} client={props.client} zh={zh} query={ignoredQuery} busy={busy !== null} ssh={Boolean(props.project.ssh)}
               onOpenFile={(path, intent) => launchRepositoryFile(selectedRepository, path, intent)} onOpenChanges={() => setTab('changes')}
               onExecute={executeWithResult} /> : <p className="project-git-empty-copy">{zh ? '请选择一个仓库。' : 'Select a repository.'}</p>
           ) : tab === 'changes' ? (
@@ -799,7 +820,12 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
       <MotionPresence>
         {revisionOpen ? <CheckoutRevisionDialog open={revisionOpen} zh={zh} repositories={repositories} selectedRepository={selectedRepository} busy={busy} onClose={() => setRevisionOpen(false)} onExecute={execute} /> : null}
       </MotionPresence>
-      <MotionPresence>{pullOpen && selectedRepository ? <PullDialog key={selectedRepository.id} repository={selectedRepository} zh={zh} busy={busy} onStop={() => cancelGitAction(selectedRepository.id)} onStopError={reportWorkbenchError} onClose={() => setPullOpen(false)} onExecute={execute} /> : null}</MotionPresence>
+      <MotionPresence>{pullOpen && selectedRepository ? <PullDialog key={selectedRepository.id} repository={selectedRepository} zh={zh} busy={busy} onStop={() => cancelGitAction(selectedRepository.id)} onStopError={reportWorkbenchError} onClose={() => setPullOpen(false)} onExecute={execute}
+        onSignIn={props.project.ssh ? (remote, url) => setGitRemoteSignIn({ repositoryId: selectedRepository.id, repositoryName: selectedRepository.name, remote, url, direction: 'fetch' }) : undefined} /> : null}</MotionPresence>
+      {gitRemoteSignIn && props.project.ssh ? <GitRemoteSignInDialog client={props.client} projectId={props.project.id} sshHost={props.project.ssh.host} target={gitRemoteSignIn} zh={zh} onClose={() => setGitRemoteSignIn(null)} onSignedIn={() => {
+        setGitRemoteSignIn(null);
+        refreshAfterSshSignIn();
+      }} /> : null}
       <MotionPresence>
         {pushOpen ? (
           <PushDialog
@@ -816,6 +842,7 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
               setPushResults([]);
             }}
             onPush={pushSelectedBranches}
+            onSignIn={props.project.ssh ? (repository, remote, url) => setGitRemoteSignIn({ repositoryId: repository.id, repositoryName: repository.name, remote, url, direction: 'push' }) : undefined}
           />
         ) : null}
       </MotionPresence>

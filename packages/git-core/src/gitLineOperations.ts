@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { constants } from 'node:fs';
+import { constants, type BigIntStats } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, rm, symlink, writeFile, chmod } from 'node:fs/promises';
 import { devNull, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -86,27 +86,65 @@ function canonicalPatch(text: string, path: string): string {
   }).join('\n');
 }
 
-async function worktreeFile(cwd: string, path: string, includeBytes: boolean) {
-  const parts = path.split('/'); const identity: unknown[] = [];
+const statOptions = { bigint: true } as const;
+const readFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+const fileReplaced = () => fail('CHANGED', '文件在读取期间被替换，请重新读取差异。');
+const pathMissing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+
+function fileVersion(stat: BigIntStats, includeDevice: boolean) {
+  const { dev, ino, mode, size, mtimeNs, ctimeNs } = stat;
+  return [includeDevice ? dev : '', ino, mode, size, mtimeNs, ctimeNs].join(':');
+}
+
+export async function readLineWorktreeFile(cwd: string, path: string, includeBytes: boolean, platform = process.platform) {
+  const windows = platform === 'win32';
+  const parts = path.split('/');
+  const identity: string[] = [];
   for (let index = 0; index < parts.length; index++) {
-    let entry;
-    try { entry = await lstat(join(cwd, ...parts.slice(0, index + 1))); }
-    catch (error) { if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return { bytes: null, mode: '', identity: [...identity, 'missing'], regular: true }; throw error; }
-    identity.push([entry.dev, entry.ino, entry.mode, entry.size, entry.mtimeMs, entry.ctimeMs]);
+    const filePath = join(cwd, ...parts.slice(0, index + 1));
+    let entry: BigIntStats;
+    try { entry = await lstat(filePath, statOptions); }
+    catch (error) { if (pathMissing(error)) return { bytes: null, mode: '', identity: [...identity, 'missing'], regular: true }; throw error; }
+    // Some Windows runtimes report a different device through lstat. Use the
+    // handle for the volume ID and compare path metadata using its other fields.
+    const pathVersion = fileVersion(entry, !windows);
+    identity.push(pathVersion);
     if (index < parts.length - 1) { if (entry.isSymbolicLink() || !entry.isDirectory()) throw fail('PATH', '逐行路径经过符号链接或已变化的目录，请重新选择实际仓库内文件。'); continue; }
     if (!entry.isFile()) return { bytes: null, mode: '', identity, regular: false };
-    const mode = entry.mode & 0o111 ? '100755' : '100644';
+    const mode = entry.mode & 0o111n ? '100755' : '100644';
     if (!includeBytes) return { bytes: null, mode, identity, regular: true };
     if (entry.size > maximum) throw fail('TOO_LARGE', '文件超过 8 MiB，不能完整核对逐行操作，请使用整文件操作或外部工具。');
-    const handle = await open(join(cwd, path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
-      const opened = await handle.stat(); if (!opened.isFile() || opened.ino !== entry.ino || opened.dev !== entry.dev) throw fail('CHANGED', '文件在读取期间被替换，请重新读取差异。');
-      const buffer = Buffer.alloc(maximum + 1); let length = 0;
-      while (length < buffer.length) { const read = await handle.read(buffer, length, buffer.length - length, length); if (!read.bytesRead) break; length += read.bytesRead; }
-      if (length > maximum) throw fail('TOO_LARGE', '文件超过 8 MiB，不能完整核对逐行操作。');
-      const after = await handle.stat(); if (opened.size !== after.size || opened.mtimeMs !== after.mtimeMs || opened.ctimeMs !== after.ctimeMs) throw fail('CHANGED', '文件在读取期间发生变化，请重新读取差异。');
-      return { bytes: buffer.subarray(0, length), mode, identity, regular: true };
-    } finally { await handle.close(); }
+      const handle = await open(filePath, readFlags);
+      try {
+        const opened = await handle.stat(statOptions);
+        if (!opened.isFile() || fileVersion(opened, !windows) !== pathVersion) throw fileReplaced();
+        const openedVersion = fileVersion(opened, true);
+        const buffer = Buffer.alloc(maximum + 1);
+        let length = 0;
+        while (length < buffer.length) {
+          const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+          if (!bytesRead) break;
+          length += bytesRead;
+        }
+        if (length > maximum) throw fail('TOO_LARGE', '文件超过 8 MiB，不能完整核对逐行操作。');
+        if (fileVersion(await handle.stat(statOptions), true) !== openedVersion) throw fail('CHANGED', '文件在读取期间发生变化，请重新读取差异。');
+        if (windows) {
+          // Reopen the current path so both volume IDs come from handle stats.
+          const current = await lstat(filePath, statOptions);
+          if (!current.isFile() || fileVersion(current, false) !== pathVersion) throw fileReplaced();
+          const currentHandle = await open(filePath, readFlags);
+          try {
+            if (fileVersion(await currentHandle.stat(statOptions), true) !== openedVersion) throw fileReplaced();
+          } finally { await currentHandle.close(); }
+          identity.push(opened.dev.toString());
+        }
+        return { bytes: buffer.subarray(0, length), mode, identity, regular: true };
+      } finally { await handle.close(); }
+    } catch (error) {
+      if (pathMissing(error) || (error as NodeJS.ErrnoException).code === 'ELOOP') throw fileReplaced();
+      throw error;
+    }
   }
   throw fail('PATH', '没有选择实际文件。');
 }
@@ -125,7 +163,7 @@ async function state(cwd: string, input: GitLineDiffInput, reader: GitHistoryRea
     const split = record.indexOf('\n'); const key = split < 0 ? record : record.slice(0, split);
     if (key.toLowerCase() === 'core.filemode') fileMode = split < 0 || !['', 'false', 'no', 'off', '0'].includes(record.slice(split + 1).trim().toLowerCase());
   }
-  const worktree = await worktreeFile(cwd, input.path, !filter);
+  const worktree = await readLineWorktreeFile(cwd, input.path, !filter);
   const key = digest(JSON.stringify([identity.fingerprint, config, attributes, index, [input.path, input.stage], worktree.identity, worktree.bytes === null ? null : digest(worktree.bytes)]));
   return { ...identity, key, filter, fileMode, binary: attrs.get('diff') === 'unset', index, worktree };
 }

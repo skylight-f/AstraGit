@@ -18,6 +18,13 @@ export type { GitTrackedFileQuery, GitTrackedFilePage, GitFileHistoryQuery, GitF
 export type { GitHistorySearchQuery, GitHistorySearchPage, GitHistorySearchCommit, GitHistorySearchField } from '@astragit/git-core';
 export type { ProjectGitConflictFile, ProjectGitConflictIndexStage, SaveProjectGitConflictInput } from '@astragit/git-core';
 export type { ProjectGitRepositorySettings } from '@astragit/git-core';
+export type GitRemoteSignInInput = {
+  remote: string;
+  direction: 'fetch' | 'push';
+  url: string;
+  allowHttp?: boolean;
+  reuseForGitService?: boolean;
+} & ({ source: 'local' } | { source?: 'manual'; username: string; password: string });
 export type { GitCommitOptions } from '@astragit/git-core';
 import type { GitCommitOptions } from '@astragit/git-core';
 export type { GitResetMode, GitWritePreview } from '@astragit/git-core';
@@ -177,6 +184,7 @@ export interface ProjectGitRepositoryWorkbenchItem {
   relativePath: string;
   isSubmodule?: boolean;
   subtreePaths?: string[];
+  sessionCredentialUrls?: string[];
   snapshot: ProjectGitRepositorySnapshot;
 }
 
@@ -210,6 +218,7 @@ export type ProjectGitAction =
   | import('@astragit/git-core').RepositorySettingsAction
   | { type: 'amend_commit'; message: string; options?: GitCommitOptions; expectedHeadSha: string; expectedBranch: string; expectedIndexFingerprint: string }
   | { type: 'discard'; paths: string[] }
+  | { type: 'delete_untracked'; paths: string[] }
   | { type: 'rename_branch'; branchName: string; newName: string }
   | { type: 'create_tag'; tagName: string; revision: string; message?: string; annotated?: boolean; expectedTargetSha?: string }
   | { type: 'push_tag'; tagName: string; remote: string; expectedTagObjectSha?: string; expectedRemotePushFingerprint?: string }

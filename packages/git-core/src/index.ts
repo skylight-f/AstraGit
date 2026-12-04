@@ -1,4 +1,5 @@
 export type { GitCodeReviewInput, GitCodeReviewScope, GitCodeReviewReport, GitCodeReviewFinding, GitCodeReviewEvent } from './gitCodeReviewTypes.js';
+export { resolveSshWorkspaceLocation } from './sshGitTransport.js';
 import { parseGitUnifiedDiff } from './gitUnifiedDiff.js';
 import { readRepositoryContext, readRepositoryStatus, readRepositoryClean, readRepositoryRoot, readRootWorktreeStatus } from './gitRepositoryState.js';
 import { gitDiffReader, gitDisplayDiffOptions, gitDisplayDiffMetadataOptions, readGitDiffMetadata, readGitDisplayDiff, readWorkspaceGitDiffs, type GitDiffUnavailableReason } from './gitDiffReader.js';
@@ -44,7 +45,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { devNull } from 'node:os';
 import { realpathSync } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, realpath } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { hasUnresolvedGitConflictMarkers, gitRemoteAddressIssue, type RepositorySetupInput, type UserFacingErrorCause } from '@astragit/shared';
@@ -211,6 +212,7 @@ export type ProjectGitAction =
   | RepositorySettingsAction
   | { type: 'amend_commit'; message: string; options?: GitCommitOptions; expectedHeadSha: string; expectedBranch: string; expectedIndexFingerprint: string }
   | { type: 'discard'; paths: string[] }
+  | { type: 'delete_untracked'; paths: string[] }
   | { type: 'rename_branch'; branchName: string; newName: string }
   | { type: 'create_tag'; tagName: string; revision: string; message?: string; annotated?: boolean; expectedTargetSha?: string }
   | { type: 'push_tag'; tagName: string; remote: string; expectedTagObjectSha?: string; expectedRemotePushFingerprint?: string }
@@ -529,8 +531,8 @@ function parseGitNumStat(stdout: string, strict = false): Array<{ path: string; 
 }
 
 /** Refresh only the configured remote-tracking refs, without prompting or fetching nested repositories. */
-export async function autoFetchProjectGitRepository(cwd: string, signal: AbortSignal): Promise<boolean> {
-  const env = { GIT_ASKPASS: 'false', SSH_ASKPASS: 'false', SSH_ASKPASS_REQUIRE: 'never', GCM_INTERACTIVE: 'never', GCM_GUI_PROMPT: '0' };
+export async function autoFetchProjectGitRepository(cwd: string, signal: AbortSignal, credentialsEnv?: NodeJS.ProcessEnv): Promise<boolean> {
+  const env = { ...credentialsEnv, GIT_ASKPASS: 'false', SSH_ASKPASS: 'false', SSH_ASKPASS_REQUIRE: 'never', GCM_INTERACTIVE: 'never', GCM_GUI_PROMPT: '0' };
   return projectGitExecution.run({ signal, env, timeoutMs: 30_000, gracefulStop: true }, async () => {
     const context = await getGitRepositoryContext(cwd, signal);
     if (!context.isRepository || !context.remotes.length) return false;
@@ -865,6 +867,7 @@ export function classifyGitCommandFailure(args: string[], error: unknown): Error
   else if (/You have not concluded your merge|rebase-merge directory|rebase-apply directory|cannot (?:merge|pull).*MERGE_HEAD/iu.test(output)) { code = 'ASTRAGIT_GIT_INTEGRATION_ACTIVE'; summary = '上一次合并或变基尚未结束，请先继续或中止该操作。'; operationStatus = 'failed_before_write'; }
   else if (/Entry [\s\S]*not uptodate\. Cannot merge\./u.test(output)) { code = 'ASTRAGIT_GIT_INDEX_ENTRY_NOT_UPTODATE'; summary = 'Git 拒绝更新某些暂存条目，请检查文件状态及 assume-unchanged/skip-worktree 标记，并刷新核对执行结果。'; }
   else if (/local changes[\s\S]*would be overwritten|untracked working tree files would be overwritten|cannot (?:pull|rebase)[^\n]*unstaged changes|index contains uncommitted changes|Please commit or stash them/iu.test(output)) { code = 'ASTRAGIT_GIT_LOCAL_CHANGES_BLOCKED'; summary = '本地更改阻止了操作，请先提交或贮藏相关更改，再重试。'; operationStatus = 'failed_before_write'; }
+  else if (/^fatal: Unable to persist credentials with the 'wincredman' credential store\.?\s*$/imu.test(stderr)) { code = 'ASTRAGIT_GIT_WINDOWS_CREDENTIAL_STORE'; summary = '当前 Windows 会话无法使用 Git 凭据库，请登录 Git 远端后重试。'; }
   else if (/Authentication failed|Permission denied \(publickey|could not read (?:Username|Password)|terminal prompts disabled|HTTP Basic: Access denied/iu.test(output)) { code = 'ASTRAGIT_GIT_AUTH_REQUIRED'; summary = '远程仓库未接受当前凭据，请检查账号、SSH 密钥或访问权限。'; }
   else if (/^fatal: unable to access [^\n]+: (?:The requested URL returned error: 502|CONNECT tunnel failed, response 502|Received HTTP code 502 from proxy after CONNECT)\s*$/imu.test(stderr) || /^error: RPC failed; HTTP 502\b/imu.test(stderr)) {
     code = 'ASTRAGIT_GIT_HTTP_502';
@@ -1693,6 +1696,10 @@ async function executeProjectGitActionInternal(cwd: string, action: ProjectGitAc
       args = ['--literal-pathspecs', 'restore', '--worktree', '--', ...paths];
       break;
     }
+    case 'delete_untracked': {
+      const output = await deleteUntrackedFiles(repositoryPath, action.paths);
+      return { ...await finishProjectGitAction(repositoryPath, action.type, output), outcome: 'completed' };
+    }
     case 'rename_branch': {
       const branch = await assertNamedBranchExists(repositoryPath, action.branchName, 'branch');
       const name = await assertGitBranchFormat(repositoryPath, action.newName, 'new branch');
@@ -2386,6 +2393,66 @@ function requireRepositoryPaths(repositoryPath: string, paths: string[]): string
     if (targetRelative === '..' || targetRelative.startsWith(`..${sep}`) || isAbsolute(targetRelative)) throw gitCoreError('ASTRAGIT_GIT_PATH_INVALID', `Repository path is outside the selected repository: ${path}`);
   }
   return normalized;
+}
+
+function untrackedFilesChanged(paths: string[]) {
+  return Object.assign(gitCoreError('ASTRAGIT_GIT_DELETE_UNTRACKED_CHANGED', '所选路径已发生变化，请刷新后重新选择未跟踪文件。'), {
+    operationStage: 'preflight', operationStatus: 'failed_before_write', affectedFiles: paths.slice(0, 200), affectedFileCount: paths.length,
+  });
+}
+
+async function inspectUntrackedFile(root: string, path: string) {
+  const segments = path.split('/');
+  let directory = root;
+  try {
+    for (const segment of segments.slice(0, -1)) {
+      directory = join(directory, segment);
+      if (!(await lstat(directory)).isDirectory()) throw untrackedFilesChanged([path]);
+    }
+    const absolute = join(directory, segments.at(-1)!);
+    const entry = await lstat(absolute, { bigint: true });
+    if (!entry.isFile() && !entry.isSymbolicLink()) throw untrackedFilesChanged([path]);
+    return { absolute, dev: entry.dev, ino: entry.ino };
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw untrackedFilesChanged([path]);
+    throw error;
+  }
+}
+
+async function deleteUntrackedFiles(repositoryPath: string, selection: string[]): Promise<GitRunnerResult> {
+  const paths = requireRepositoryPaths(repositoryPath, selection);
+  const root = await realpath(repositoryPath);
+  const porcelain = await readRootWorktreeStatus(root, fileHistoryRuntime());
+  const untracked = new Set(parseGitPorcelainStatus(porcelain ?? '').fileStatuses
+    .filter(file => file.category === 'untracked' && !file.path.endsWith('/'))
+    .map(file => file.path));
+  const invalid = paths.filter(path => !untracked.has(path));
+  if (invalid.length) throw untrackedFilesChanged(invalid);
+
+  const execution = projectGitExecution.getStore();
+  const targets = [];
+  for (const path of paths) {
+    execution?.signal?.throwIfAborted();
+    targets.push({ path, ...await inspectUntrackedFile(root, path) });
+  }
+  await execution?.onCommand?.(`[AstraGit] delete ${targets.length} untracked file(s)`);
+  const deleted: string[] = [];
+  for (const target of targets) {
+    try {
+      const current = await inspectUntrackedFile(root, target.path);
+      if (current.dev !== target.dev || current.ino !== target.ino) throw untrackedFilesChanged([target.path]);
+      execution?.signal?.throwIfAborted();
+      await unlink(current.absolute);
+      deleted.push(target.path);
+    } catch (error) {
+      if (!deleted.length && (error as NodeJS.ErrnoException).code === 'ASTRAGIT_GIT_DELETE_UNTRACKED_CHANGED') throw error;
+      const detail = [JSON.stringify(target.path), gitErrorOutput(error), ...deleted.map(path => `Deleted ${JSON.stringify(path)}`)].filter(Boolean).join('\n');
+      throw Object.assign(gitCoreError('ASTRAGIT_GIT_DELETE_UNTRACKED_FAILED', '未能删除全部所选文件，请刷新仓库并核对剩余文件。', detail), {
+        operationStage: 'command', operationStatus: deleted.length ? 'unknown_after_write' : 'failed_before_write', affectedFiles: [target.path], affectedFileCount: 1,
+      });
+    }
+  }
+  return { stdout: deleted.map(path => `Deleted ${JSON.stringify(path)}`).join('\n'), stderr: '' };
 }
 
 function requireStashRef(value: string): string {

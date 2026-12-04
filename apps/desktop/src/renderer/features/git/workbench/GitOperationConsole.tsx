@@ -121,6 +121,7 @@ export const operationActionLabels: Record<ProjectGitAction['type'], [string, st
   stage_ignored: ['强制暂存已忽略项', 'Force stage ignored items'],
   ignore: ['追加忽略规则', 'Append ignore rules'],
   discard: ['放弃修改', 'Discard changes'],
+  delete_untracked: ['删除未跟踪文件', 'Delete untracked files'],
   rename_branch: ['重命名分支', 'Rename branch'],
   create_tag: ['创建标签', 'Create tag'],
   push_tag: ['推送标签', 'Push tag'],

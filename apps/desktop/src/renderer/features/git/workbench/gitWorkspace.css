@@ -9,6 +9,19 @@
   gap: 4px 8px;
   min-width: 0;
 }
+.macos-ai-app .git-command-strip > .git-ssh-connection[data-zeus-primitive='button'] {
+  min-inline-size: 0;
+  max-inline-size: min(100%, 320px);
+  min-block-size: var(--base-control-compact-height);
+  padding-inline: var(--base-space-2);
+  font-size: var(--base-type-size-caption);
+  font-weight: var(--base-type-weight-regular);
+}
+.git-command-strip > .git-ssh-connection > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .macos-ai-app.zeus-shell .project-git-toolbar.git-command-toolbar {
   display: flex;
   align-items: center;

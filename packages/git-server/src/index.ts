@@ -3,7 +3,7 @@ import { generateGitModelText } from './gitModelTextGeneration.js';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { PassThrough } from 'node:stream';
-import { getGitDiff, getGitStatus } from '@astragit/git-core';
+import { getGitDiff, getGitStatus, type GitArchiveResult, type GitCodeReviewInput } from '@astragit/git-core';
 import {
   ArtifactStore,
   AuditLogRepository,
@@ -19,7 +19,7 @@ import { registerGitCommandRoutes } from './gitCommandRoutes.js';
 import { executeWorkbenchCommand } from './workbenchCommandApplication.js';
 import { createManualModel, createModelConnectionService } from './modelConnectionService.js';
 import { createApplicationSecretStore, type SecretStore } from './securityCore.js';
-import { ProjectStore, projectError, type GitAppProject } from './projectStore.js';
+import { ProjectStore, projectError, type GitAppProject, type LocalGitAppProject } from './projectStore.js';
 import { ProjectGitWorkbenchService, gitFailureDiagnostics, stableRepositoryId, type ProjectGitActionResponse, type ProjectGitWorkbenchSnapshot } from './projectGitWorkbenchService.js';
 import { generateGitCommitMessage, type GitCommitMessageInput } from './gitCommitMessageGeneration.js';
 import { createCommitCodexPool } from './gitCommitCodexGeneration.js';
@@ -29,6 +29,10 @@ import { OperationHistoryStore } from './operationHistoryStore.js';
 import { registerCommitSelectionRoutes } from './gitCommitSelectionRoutes.js';
 import { RepositorySetupService } from './repositorySetupService.js';
 import { registerProjectImportRoutes } from './projectImportRoutes.js';
+import { registerSshWorkspaceRoutes } from './sshWorkspaceRoutes.js';
+import { sshProjectGitRequest, type SshWorkbenchCall, type SshWorkbenchResponse } from './sshWorkbenchProtocol.js';
+import { captureReviewScope, collectReviewContext } from './gitCodeReview.js';
+import type { GitCommitSelectionMode } from './gitCommitSelectionContext.js';
 
 
 export interface StartGitServerOptions {
@@ -45,6 +49,8 @@ export interface StartGitServerOptions {
   codexExternalAgentHome?: string;
   codexNativeEnabled?: boolean;
   currentCodexRuntimeCommandPath?: () => string;
+  /** Run an SSH-owned project using Fastify injection over stdio. */
+  sshProject?: LocalGitAppProject;
 }
 
 export interface RunningGitServer {
@@ -56,15 +62,16 @@ export interface RunningGitServer {
   resolveGitFileLocation(projectId: string, repositoryId: string, path: string, intent: import('@astragit/git-core').GitFileIntent): Promise<import('@astragit/git-core').GitFileLocation>;
   writeGitArchive(projectId: string, repositoryId: string, input: import('@astragit/git-core').GitArchiveInput, output: import('node:stream').Writable, signal?: AbortSignal): Promise<import('@astragit/git-core').GitArchiveResult>;
   previewGitArchive(projectId: string, repositoryId: string, input: import('@astragit/git-core').GitArchiveInput, signal?: AbortSignal): Promise<import('@astragit/git-core').GitArchivePreview>;
+  sshCall?(input: SshWorkbenchCall, signal?: AbortSignal, output?: import('node:stream').Writable): Promise<unknown>;
   close(): Promise<void>;
 }
 
 export async function startGitServer(options: StartGitServerOptions): Promise<RunningGitServer> {
   const dataDirectory = options.dataDirectory;
   const secretStore = options.secretStore ?? await createApplicationSecretStore(dataDirectory);
-  const projects = new ProjectStore(dataDirectory);
+  const projects = new ProjectStore(dataDirectory, options.sshProject);
   const repositorySetup = new RepositorySetupService(dataDirectory, projects);
-  const db = await createAstraGitDatabase(join(dataDirectory, 'git-app.db'));
+  const db = await createAstraGitDatabase(join(dataDirectory, 'git-app.db'), options.sshProject ? 'ssh' : 'desktop');
   const commitUsage = new CommitUsageStore(db);
   const settings = new SettingRepository(db);
   const auditLogs = new AuditLogRepository(db);
@@ -89,7 +96,22 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
   };
 
   const operations = new OperationHistoryStore(dataDirectory);
-  const workbench = new ProjectGitWorkbenchService(projects, operations);
+  const workbench = new ProjectGitWorkbenchService(projects, operations, Boolean(options.sshProject));
+  async function readCommitInputs(projectId: string, target: { repositoryId: string; relativePath?: string; paths?: string[] }, mode: GitCommitSelectionMode) {
+    const repository = await workbench.resolveCommitTarget(projectId, target.repositoryId, target.relativePath);
+    return { name: repository.name, context: await readGitCommitContext(repository.localPath, target.paths, mode) };
+  }
+  async function fingerprintCommitInputs(projectId: string, target: { repositoryId: string; relativePath?: string; paths?: string[] }, mode: GitCommitSelectionMode) {
+    const repository = await workbench.resolveCommitTarget(projectId, target.repositoryId, target.relativePath);
+    return readCommitFingerprint(repository.localPath, target.paths, mode);
+  }
+  async function readReviewScope(projectId: string, input: GitCodeReviewInput, signal: AbortSignal) {
+    return (await captureReviewScope(projects, workbench, projectId, input, signal)).scope;
+  }
+  async function readReviewContext(projectId: string, input: GitCodeReviewInput, signal: AbortSignal) {
+    const capture = await captureReviewScope(projects, workbench, projectId, input, signal);
+    return { scope: capture.scope, ...await collectReviewContext(capture, input, redactSensitiveText, signal) };
+  }
   const gitCommands = new GitCommandApplication({
     db,
     deliveries,
@@ -174,6 +196,7 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
   });
   server.get('/api/projects', async (): Promise<GitAppProject[]> => projects.list());
   registerProjectImportRoutes(server, projects, sendError);
+  const sshWorkbenches = options.sshProject ? undefined : registerSshWorkspaceRoutes(server, projects, sendError);
 
   server.post('/api/projects', async (request: FastifyRequest<{ Body: { name?: unknown; localPath?: unknown } }>, reply) => {
     try {
@@ -199,6 +222,7 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
 
   server.delete('/api/projects/:projectId', async (request: FastifyRequest<{ Params: { projectId: string } }>, reply) => {
     if (!projects.remove(request.params.projectId)) return reply.code(404).send({ error: 'ASTRAGIT_PROJECT_NOT_FOUND', message: '项目不存在。' });
+    await sshWorkbenches?.closeProject(request.params.projectId);
     return { ok: true };
   });
 
@@ -312,6 +336,14 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
   server.get('/api/projects/:projectId/git/workbench/repositories/:repositoryId/settings', async (request: FastifyRequest<{ Params: { projectId: string; repositoryId: string } }>, reply) => {
     try { return await workbench.loadSettings(request.params.projectId, request.params.repositoryId); }
     catch (error) { return sendNativeQueryRouteError(reply, error); }
+  });
+  server.post('/api/projects/:projectId/git/workbench/repositories/:repositoryId/remote-sign-in', { bodyLimit: 48 * 1024 }, async (request: FastifyRequest<{ Params: { projectId: string; repositoryId: string }; Body: unknown }>, reply) => {
+    const controller = new AbortController();
+    const disconnected = () => { if (!reply.raw.writableEnded) controller.abort(); };
+    reply.raw.on('close', disconnected);
+    try { return await workbench.signInGitRemote(request.params.projectId, request.params.repositoryId, request.body, controller.signal); }
+    catch (error) { return sendError(reply, error); }
+    finally { reply.raw.off('close', disconnected); }
   });
   server.get('/api/projects/:projectId/git/workbench', async (request: FastifyRequest<{ Params: { projectId: string } }>, reply) => {
     try {
@@ -572,7 +604,7 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
     server,
     application: gitCommands,
     projectRoot: options.projectRoot,
-    projects: { getById: (id: string) => projects.getById(id) },
+    projects: { getById: (id: string) => projects.getLocalById(id) },
     redactSensitiveText,
     appendAuditLog,
     publishRealtimeEvent: () => undefined,
@@ -812,26 +844,28 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
         ];
         const contexts = await Promise.all(
           targets.map(async (target) => {
-            const repository = await workbench.resolveCommitTarget(project.id, target.repositoryId, target.relativePath);
-            return { repositoryId: target.repositoryId, repository, context: await readGitCommitContext(repository.localPath, target.paths, selectionMode), paths: target.paths };
+            const result = project.ssh
+              ? await sshWorkbenches!.call<Awaited<ReturnType<typeof readCommitInputs>>>(project, { kind: 'commit_context', ...target, mode: selectionMode }, controller.signal)
+              : await readCommitInputs(project.id, target, selectionMode);
+            return { repositoryId: target.repositoryId, ...result };
           }),
         );
         controller.signal.throwIfAborted();
         const multiple = contexts.length > 1;
         const budget = Math.floor(40_000 / contexts.length);
         const input: GitCommitMessageInput = {
-          repositoryName: contexts.map(({ repository }) => repository.name).join(', '),
+          repositoryName: contexts.map(({ name }) => name).join(', '),
           stagedDiff: redactSensitiveText(
             contexts
-              .map(({ repository, context }) => {
+              .map(({ name, context }) => {
                 const partial = context.stagedDiff.slice(0, budget);
                 const diff = context.stagedDiff.length > budget ? `${partial.slice(0, partial.lastIndexOf('\n') + 1)}\n[此仓库其余逐行内容已截断]` : partial;
-                return `${multiple ? `仓库：${repository.name}\n` : ''}${diff}`;
+                return `${multiple ? `仓库：${name}\n` : ''}${diff}`;
               })
               .join('\n\n'),
           ).text,
-          files: contexts.flatMap(({ repository, context }) => context.files.map((file) => (multiple ? `${repository.name}/${file}` : file))),
-          diffStat: redactSensitiveText(contexts.map(({ repository, context }) => `${multiple ? `仓库：${repository.name}\n` : ''}${context.diffStat.slice(0, Math.floor(20_000 / contexts.length))}`).join('\n')).text,
+          files: contexts.flatMap(({ name, context }) => context.files.map((file) => (multiple ? `${name}/${file}` : file))),
+          diffStat: redactSensitiveText(contexts.map(({ name, context }) => `${multiple ? `仓库：${name}\n` : ''}${context.diffStat.slice(0, Math.floor(20_000 / contexts.length))}`).join('\n')).text,
           recentCommits: contexts.flatMap(({ context }) => context.recentCommits.slice(0, Math.max(1, Math.floor(20 / contexts.length)))).map((message) => redactSensitiveText(message).text),
           truncated: contexts.some(({ context }) => context.truncated || context.stagedDiff.length > budget),
           language: body.language === 'en' ? ('en' as const) : ('zh-CN' as const),
@@ -853,7 +887,9 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
           return await generateGitCommitMessage(modelConnections, input, controller.signal, options.fetch, usage => commitUsage.record(project, usage));
         };
         const result = await run();
-        const fingerprints = await Promise.all(contexts.map(({ repository, paths }) => readCommitFingerprint(repository.localPath, paths, selectionMode)));
+        const fingerprints = await Promise.all(targets.map(target => project.ssh
+          ? sshWorkbenches!.call<string>(project, { kind: 'commit_fingerprint', ...target, mode: selectionMode }, controller.signal)
+          : fingerprintCommitInputs(project.id, target, selectionMode)));
         if (contexts.some(({ context }, index) => context.fingerprint !== fingerprints[index])) throw new Error(selection ? '生成期间所选内容已变化，请重新生成。' : '生成期间暂存内容已变化，请重新生成。');
         controller.signal.throwIfAborted();
         return { ...result, truncated: input.truncated, fingerprints: Object.fromEntries(contexts.map(({ repositoryId, context }) => [repositoryId, context.fingerprint])) };
@@ -885,7 +921,19 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
   );
 
   registerGitCodeReviewRoutes(server, {
-    projects, workbench, redact: redactSensitiveText,
+    redact: redactSensitiveText,
+    loadScope: (id, input, signal) => {
+      const project = projects.getById(id);
+      return project?.ssh
+        ? sshWorkbenches!.call<Awaited<ReturnType<typeof readReviewScope>>>(project, { kind: 'review_scope', input }, signal)
+        : readReviewScope(id, input, signal);
+    },
+    loadContext: (id, input, signal) => {
+      const project = projects.getById(id);
+      return project?.ssh
+        ? sshWorkbenches!.call<Awaited<ReturnType<typeof readReviewContext>>>(project, { kind: 'review_context', input }, signal)
+        : readReviewContext(id, input, signal);
+    },
     generate: async (input, task, signal, events) => {
       if (!input.modelRef.startsWith('codex:')) return generateGitModelText(modelConnections, task, signal, options.fetch, events);
       if (!codexNativeEnabled) throw Object.assign(new Error('Codex 尚未启用，请在 AI 设置中配置模型。'), { statusCode: 409 });
@@ -903,7 +951,8 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 0;
   try {
-    await server.listen({ host, port });
+    if (options.sshProject) await server.ready();
+    else await server.listen({ host, port });
   } catch (error) {
     try {
       await server.close();
@@ -923,8 +972,55 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
     projects,
     hasActiveRepositorySetup: () => repositorySetup.isBusy(),
     resolveGitFileLocation: (projectId, repositoryId, path, intent) => workbench.resolveFileLocation(projectId, repositoryId, path, intent),
-    writeGitArchive: (projectId, repositoryId, input, output, signal) => workbench.writeArchive(projectId, repositoryId, input, output, signal),
-    previewGitArchive: (projectId, repositoryId, input, signal) => workbench.loadArchivePreview(projectId, repositoryId, input, signal),
+    writeGitArchive: (projectId, repositoryId, input, output, signal) => {
+      const project = projects.getById(projectId);
+      return project?.ssh
+        ? sshWorkbenches!.call<GitArchiveResult>(project, { kind: 'archive', repositoryId, input }, signal, output)
+        : workbench.writeArchive(projectId, repositoryId, input, output, signal);
+    },
+    previewGitArchive: async (projectId, repositoryId, input, signal) => {
+      const project = projects.getById(projectId);
+      if (!project?.ssh) return workbench.loadArchivePreview(projectId, repositoryId, input, signal);
+      const response = await sshWorkbenches!.call<SshWorkbenchResponse>(project, {
+        kind: 'http', method: 'POST',
+        url: `/api/projects/${encodeURIComponent(projectId)}/git/workbench/repositories/${encodeURIComponent(repositoryId)}/archive-preview`, body: input,
+      }, signal);
+      const body = JSON.parse(response.body);
+      if (response.status >= 400) throw Object.assign(new Error(body.message), { ...body, code: body.error, statusCode: response.status });
+      return body;
+    },
+    ...(options.sshProject ? {
+      sshCall: async (input: SshWorkbenchCall, signal = new AbortController().signal, output?: import('node:stream').Writable) => {
+        const projectId = options.sshProject!.id;
+        switch (input.kind) {
+          case 'http': {
+            if (!['GET', 'HEAD', 'POST', 'PUT'].includes(input.method) || !sshProjectGitRequest(input.url, projectId)) throw projectError('ASTRAGIT_SSH_WORKSPACE_ACTION_INVALID', '无效的远程工作台请求。');
+            const response = await server.inject({
+              method: input.method as 'GET' | 'HEAD' | 'POST' | 'PUT',
+              url: input.url,
+              headers: { 'x-astragit-api-token': options.apiToken, ...(input.body === undefined ? {} : { 'content-type': 'application/json' }) },
+              ...(input.body === undefined ? {} : { payload: JSON.stringify(input.body) }),
+              signal,
+            });
+            const contentType = response.headers['content-type'];
+            return { status: response.statusCode, body: response.body, ...(typeof contentType === 'string' ? { contentType } : {}) } satisfies SshWorkbenchResponse;
+          }
+          case 'archive':
+            if (!output) throw projectError('ASTRAGIT_GIT_ARCHIVE_INVALID', '源码存档输出不可用。');
+            return workbench.writeArchive(projectId, input.repositoryId, input.input, output, signal);
+          case 'file':
+            return workbench.resolveFileLocation(projectId, input.repositoryId, input.path, input.intent);
+          case 'commit_context':
+            return readCommitInputs(projectId, input, input.mode);
+          case 'commit_fingerprint':
+            return fingerprintCommitInputs(projectId, input, input.mode);
+          case 'review_scope':
+            return readReviewScope(projectId, input.input, signal);
+          case 'review_context':
+            return readReviewContext(projectId, input.input, signal);
+        }
+      },
+    } : {}),
     async close() {
       try {
         await server.close();

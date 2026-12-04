@@ -4,11 +4,39 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { ArtifactStore, CommandDeliveryRepository, DatabaseSchemaFenceError, SettingRepository, createAstraGitDatabase } from '../packages/storage/dist/index.js';
+import { ArtifactStore, AstraGitDatabase, CommandDeliveryRepository, DatabaseSchemaFenceError, SettingRepository, createAstraGitDatabase } from '../packages/storage/dist/index.js';
 import { canonicalCommandInputJson, commandEnvelopeSchemaGeneration } from '../packages/shared/dist/index.js';
 import { createHash } from 'node:crypto';
 import { GitCommandApplication } from '../packages/git-server/dist/gitCommandApplication.js';
 import { createCodexAppServerManager } from '../packages/ai-runtime/dist/index.js';
+
+test('SQLite without transaction getters preserves savepoints and detects automatic rollback', async t => {
+  const native = new DatabaseSync(':memory:');
+  const db = new AstraGitDatabase({
+    exec: native.exec.bind(native),
+    prepare: native.prepare.bind(native),
+    close: native.close.bind(native),
+  });
+  t.after(() => db.close());
+  db.execute('CREATE TABLE receipt (id TEXT PRIMARY KEY)');
+  let committed = 0;
+  db.execute('INSERT INTO receipt VALUES (?)', ['kept']);
+  db.afterCommit(() => { committed += 1; });
+  assert.throws(() => db.transaction(() => {
+    db.execute('INSERT INTO receipt VALUES (?)', ['discarded']);
+    throw new Error('abort savepoint');
+  }), /abort savepoint/u);
+  assert.equal(committed, 0);
+  await db.save();
+  assert.equal(committed, 1);
+  assert.throws(() => db.durableTransactionSync(() => {
+    db.execute('INSERT INTO receipt VALUES (?)', ['rolled back']);
+    db.execute('INSERT OR ROLLBACK INTO receipt VALUES (?)', ['kept']);
+  }), /UNIQUE constraint failed/u);
+  assert.deepEqual(db.select('SELECT id FROM receipt').map(row => row.id), ['kept']);
+  db.durableTransactionSync(() => db.execute('INSERT INTO receipt VALUES (?)', ['next']));
+  assert.deepEqual(db.select('SELECT id FROM receipt ORDER BY id').map(row => row.id), ['kept', 'next']);
+});
 
 test('AstraGit initializes its own schema and preserves settings across restart', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'astragit-storage-'));

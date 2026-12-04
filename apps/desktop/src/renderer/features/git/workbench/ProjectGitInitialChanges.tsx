@@ -1,7 +1,7 @@
 import type { ProjectGitInitialChanges as InitialChanges } from '@astragit/git-core';
 import { Fragment } from 'react';
 import { Button } from '../../../ui/Button.js';
-import { VisibleApplicationError } from '../../../ui/ApplicationErrorDialog.js';
+import { VisibleApplicationError, type ApplicationErrorOptions } from '../../../ui/ApplicationErrorDialog.js';
 import { gitFileStagePaths } from '../changes/gitFileStages.js';
 import { GitFileStatusIcon, gitFileStatusCategory } from '../components/GitFileStatusIcon.js';
 import { GitPaneSeparator, GitSidebarSeparator } from '../components/GitPaneSeparator.js';
@@ -11,6 +11,7 @@ export function ProjectGitInitialChanges(props: {
   error: unknown;
   zh: boolean;
   onRetry: () => void;
+  recovery?: ApplicationErrorOptions['action'];
 }) {
   const { changes, error, zh } = props;
   // Git reports unopened embedded repositories as untracked directory entries.
@@ -32,8 +33,10 @@ export function ProjectGitInitialChanges(props: {
           <strong>{zh ? '文件状态' : 'File Status'}</strong>
           {error != null ? (
             <div className="project-git-initial-feedback" role="alert">
-              <VisibleApplicationError error={error} language={zh ? 'zh-CN' : 'en'} />
-              <Button variant="secondary" size="compact" onClick={props.onRetry}>{zh ? '重新读取' : 'Reload'}</Button>
+              <VisibleApplicationError error={error} language={zh ? 'zh-CN' : 'en'} action={props.recovery} />
+              {props.recovery
+                ? <Button variant="primary" size="compact" onClick={props.recovery.onClick}>{props.recovery.label}</Button>
+                : <Button variant="secondary" size="compact" onClick={props.onRetry}>{zh ? '重新读取' : 'Reload'}</Button>}
             </div>
           ) : (
             <span className="project-git-initial-feedback" role="status">
