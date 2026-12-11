@@ -1,13 +1,15 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, open, readlink, realpath, rename, rm } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, open, readlink, realpath, rename, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { GitHistoryReader } from './gitFileHistory.js';
 
 const execute = promisify(execFile);
 const maximumTextBytes = 2 * 1024 * 1024;
-type Runner = (args: string[], index?: string) => Promise<{ stdout: string; stderr: string }>;
+type Runner = (args: string[], index?: string, input?: string) => Promise<{ stdout: string; stderr: string }>;
 export interface ProjectGitConflictIndexStage { stage: 1 | 2 | 3; mode: string; oid: string }
 export interface ProjectGitConflictFile {
   path: string;
@@ -22,6 +24,7 @@ export interface ProjectGitConflictFile {
   incoming: string | null;
   worktree: string | null;
   worktreeExists: boolean;
+  worktreeGitlinkSha?: string;
   indexStages: ProjectGitConflictIndexStage[];
   canAcceptCurrent: boolean;
   canAcceptIncoming: boolean;
@@ -47,6 +50,7 @@ interface WorktreeFile {
   kind: 'text' | 'binary' | 'symlink' | 'too_large' | 'unsupported';
   identity: string;
   mode: number;
+  directory?: boolean;
 }
 
 function conflictError(code: string, message: string): Error & { code: string; operationStage: string; operationStatus: string } {
@@ -66,11 +70,21 @@ export function parseGitConflictMarkerSize(raw: string): number {
   return Number.isSafeInteger(value) && value > 0 && value <= 1024 ? value : 7;
 }
 
-export async function readConflictWorktreeRevision(root: string, value: string): Promise<string> {
+export async function readGitlinkCheckout(directory: string, runtime: Pick<GitHistoryReader['runtime'], 'signal' | 'env'>): Promise<string> {
+  const reader = new GitHistoryReader(directory, runtime);
+  // An uninitialized submodule must never resolve HEAD from the parent repository.
+  const output = await reader.run(['--git-dir=.git', 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], undefined, undefined, 1024, [0, 1, 128]);
+  return output.toString('utf8').trim();
+}
+
+export async function readConflictWorktreeRevision(root: string, value: string, signal?: AbortSignal): Promise<string> {
   const path = safePath(value);
   if (!(await inspectParents(root, path))) return '';
-  const entry = await lstat(resolve(root, path)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-  return entry ? `${entry.dev}:${entry.ino}:${entry.mode}:${entry.size}:${entry.mtimeMs}:${entry.ctimeMs}` : '';
+  const absolute = resolve(root, path);
+  const entry = await lstat(absolute).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  if (!entry) return '';
+  const gitlinkSha = entry.isDirectory() ? await readGitlinkCheckout(absolute, { signal }) : '';
+  return `${entry.dev}:${entry.ino}:${entry.mode}:${entry.size}:${entry.mtimeMs}:${entry.ctimeMs}:${gitlinkSha}`;
 }
 
 /** Check the working copy even when it is too large for the merge editor. */
@@ -124,7 +138,7 @@ async function worktreeFile(root: string, path: string): Promise<WorktreeFile> {
   if (!stat) return { exists: false, text: null, kind: 'text', identity: 'missing', mode: 0o644 };
   const identity = `${stat.dev}:${stat.ino}:${stat.mode}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
   if (stat.isSymbolicLink()) return { exists: true, text: null, kind: 'symlink', identity: `${identity}:${await readlink(absolute)}`, mode: stat.mode };
-  if (!stat.isFile()) return { exists: true, text: null, kind: 'unsupported', identity, mode: stat.mode };
+  if (!stat.isFile()) return { exists: true, text: null, kind: 'unsupported', identity, mode: stat.mode, directory: stat.isDirectory() };
   if (stat.size > maximumTextBytes) return { exists: true, text: null, kind: 'too_large', identity, mode: stat.mode };
   const handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
@@ -169,6 +183,7 @@ async function loadConflict(root: string, path: string, runtime: Runtime): Promi
   const workspace = await worktreeFile(root, path);
   const [head, mergeHead, rebaseHead, markers] = await Promise.all([optionalRef(runtime.run, 'HEAD'), optionalRef(runtime.run, 'MERGE_HEAD'), optionalRef(runtime.run, 'REBASE_HEAD'), markerSize(path, runtime.run)]);
   let kind: ProjectGitConflictFile['kind'] = stages.some(stage => stage.mode === '160000') ? 'gitlink' : stages.some(stage => stage.mode === '120000') ? 'symlink' : workspace.kind;
+  const worktreeGitlinkSha = kind === 'gitlink' && workspace.directory ? await readGitlinkCheckout(join(root, path), runtime) : '';
   const texts = new Map<number, string | null>();
   if (kind === 'text') {
     for (const stage of stages) {
@@ -185,14 +200,79 @@ async function loadConflict(root: string, path: string, runtime: Runtime): Promi
   if (JSON.stringify(stages) !== JSON.stringify(await readStages(path, runtime.run))) throw conflictError('ASTRAGIT_GIT_CONFLICT_STALE', '冲突索引在读取时发生变化，请重新载入。');
   const editable = kind === 'text';
   const stageContentHashes = [...texts].map(([stage, text]) => [stage, text === null ? null : createHash('sha256').update(text).digest('hex')]);
-  const fingerprint = createHash('sha256').update(JSON.stringify({ root, path, stages, stageContentHashes, head, mergeHead, rebaseHead, markers, worktree: workspace.identity })).digest('hex');
-  const unsupportedReason = editable ? null : kind === 'gitlink' ? '子模块冲突不能作为文本编辑，请在外部选择并暂存正确的子模块提交。' : kind === 'symlink' ? '符号链接冲突不支持文本编辑，请在外部处理并暂存。' : kind === 'too_large' ? '文件超过内置冲突编辑器的大小限制，请在外部处理并暂存。' : kind === 'binary' ? '二进制或非 UTF-8 文件不能在文本冲突编辑器中保存，请在外部处理并暂存。' : '该路径不是普通文件，不能在文本冲突编辑器中保存。';
-  return { file: { path, fingerprint, kind, editable, unsupportedReason, base: texts.get(1) ?? null, current: texts.get(2) ?? null, incoming: texts.get(3) ?? null, worktree: editable ? workspace.text : null, worktreeExists: workspace.exists, indexStages: stages, canAcceptCurrent: editable, canAcceptIncoming: editable, markerSize: markers }, workspace };
+  const fingerprint = createHash('sha256').update(JSON.stringify({ root, path, stages, stageContentHashes, head, mergeHead, rebaseHead, markers, worktree: workspace.identity, worktreeGitlinkSha })).digest('hex');
+  const unsupportedReason = editable ? null : kind === 'gitlink' ? '请在文件状态中整项暂存要保留的子模块提交。' : kind === 'symlink' ? '符号链接冲突不支持文本编辑，请在外部处理并暂存。' : kind === 'too_large' ? '文件超过内置冲突编辑器的大小限制，请在外部处理并暂存。' : kind === 'binary' ? '二进制或非 UTF-8 文件不能在文本冲突编辑器中保存，请在外部处理并暂存。' : '该路径不是普通文件，不能在文本冲突编辑器中保存。';
+  return { file: { path, fingerprint, kind, editable, unsupportedReason, base: texts.get(1) ?? null, current: texts.get(2) ?? null, incoming: texts.get(3) ?? null, worktree: editable ? workspace.text : null, worktreeExists: workspace.exists, ...(worktreeGitlinkSha ? { worktreeGitlinkSha } : {}), indexStages: stages, canAcceptCurrent: editable, canAcceptIncoming: editable, markerSize: markers }, workspace };
 }
 
 export async function readProjectConflict(cwd: string, path: string, runtime: Runtime): Promise<ProjectGitConflictFile> {
   const root = await realpath(cwd);
   return (await loadConflict(root, safePath(path), runtime)).file;
+}
+
+/** Restore the exact stage-2 versions, including modes and deletions, without re-adding worktree bytes. */
+export async function discardProjectConflicts(cwd: string, paths: string[], run: Runner) {
+  const root = await realpath(cwd);
+  const selected = new Set(paths.map(safePath));
+  const indexPath = (await run(['rev-parse', '--path-format=absolute', '--git-path', 'index'])).stdout.trim();
+  const lockPath = `${indexPath}.lock`;
+  const lock = await open(lockPath, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'EEXIST') throw conflictError('ASTRAGIT_GIT_INDEX_LOCKED', '仓库索引被其他 Git 操作锁定，请等待完成后重试。');
+    throw error;
+  });
+  let directory: string | undefined;
+  let writing = false;
+  let installed = false;
+  try {
+    const unmerged = new Set<string>();
+    const current = new Map<string, string>();
+    const entries = (await run(['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', ...paths])).stdout;
+    const invalid = () => conflictError('ASTRAGIT_GIT_CONFLICT_DISCARD_INVALID', '请选择仍有冲突的文件，子模块和目录请单独处理。');
+    for (const record of entries.split('\0').filter(Boolean)) {
+      const entry = /^(100644|100755|120000) ([a-f0-9]{40,64}) ([123])\t([\s\S]+)$/u.exec(record);
+      if (!entry || !selected.has(entry[4]!)) throw invalid();
+      unmerged.add(entry[4]!);
+      if (entry[3] === '2') current.set(entry[4]!, `${entry[1]} ${entry[2]}\t${entry[4]}\0`);
+    }
+    if (unmerged.size !== selected.size) throw invalid();
+    for (const path of selected) {
+      if (!(await inspectParents(root, path))) continue;
+      const entry = await lstat(join(root, path)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (entry && !entry.isFile() && !entry.isSymbolicLink()) throw invalid();
+    }
+    await copyFile(indexPath, lockPath);
+    const deleted = paths.filter(path => !current.has(path));
+    if (deleted.length) await run(['--literal-pathspecs', 'update-index', '--force-remove', '--', ...deleted], lockPath);
+    let output = { stdout: '', stderr: '' };
+    if (current.size) {
+      directory = await mkdtemp(join(tmpdir(), 'astragit-discard-conflict-'));
+      const sourceIndex = join(directory, 'source-index');
+      await run(['read-tree', '--empty'], sourceIndex);
+      await run(['update-index', '-z', '--index-info'], sourceIndex, [...current.values()].join(''));
+      const tree = (await run(['write-tree'], sourceIndex)).stdout.trim();
+      writing = true;
+      output = await run(['--literal-pathspecs', 'restore', `--source=${tree}`, '--staged', '--worktree', '--no-recurse-submodules', '--ignore-skip-worktree-bits', '--pathspec-from-file=-', '--pathspec-file-nul'], lockPath, [...current.keys()].join('\0') + '\0');
+    }
+    for (const path of deleted) {
+      if (!(await inspectParents(root, path))) continue;
+      writing = true;
+      await rm(join(root, path), { force: true });
+    }
+    await rename(lockPath, indexPath);
+    installed = true;
+    return output;
+  } catch (error) {
+    if (writing && error instanceof Error) Object.assign(error, { operationStage: 'conflict_discard', operationStatus: 'unknown_after_write' });
+    throw error;
+  } finally {
+    await lock.close();
+    if (!installed) await rm(lockPath, { force: true });
+    await rm(`${lockPath}.lock`, { force: true });
+    if (directory) await rm(directory, { recursive: true, force: true });
+  }
 }
 
 /** 保存时持有真实 Git 索引锁；暂存只修改锁索引，成功后才替换真实索引。 */

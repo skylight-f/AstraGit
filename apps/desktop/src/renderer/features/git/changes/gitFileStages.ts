@@ -1,13 +1,13 @@
 import type { GitFileStatusSummary } from '../api/gitContracts.js';
 
-export function fileStagingState(file: GitFileStatusSummary) {
-  if (file.indexStatus === ' ' || file.indexStatus === '?') return 'unstaged';
+export function fileStagingState(file: GitFileStatusSummary, conflicts?: ReadonlySet<string>) {
+  if (conflicts?.has(file.path) || file.indexStatus === ' ' || file.indexStatus === '?') return 'unstaged';
   return file.workingTreeStatus === ' ' ? 'staged' : 'partial';
 }
 
-export function stagingCheckboxState(files: GitFileStatusSummary[]) {
-  const checked = files.length > 0 && files.every(file => fileStagingState(file) === 'staged');
-  return { checked, mixed: !checked && files.some(file => fileStagingState(file) !== 'unstaged') };
+export function stagingCheckboxState(files: GitFileStatusSummary[], conflicts?: ReadonlySet<string>) {
+  const checked = files.length > 0 && files.every(file => fileStagingState(file, conflicts) === 'staged');
+  return { checked, mixed: !checked && files.some(file => fileStagingState(file, conflicts) !== 'unstaged') };
 }
 
 /** Unmerged index entries belong to the working tree until resolution is staged. */

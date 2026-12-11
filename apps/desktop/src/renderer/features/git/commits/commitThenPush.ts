@@ -20,7 +20,8 @@ export async function commitThenPush(input: {
   onPushing: (action: Extract<ProjectGitAction, { type: 'push' }>) => void;
 }): Promise<ActionResponse> {
   const { snapshot, target } = input;
-  const committed = await input.execute({ type: 'commit', message: input.message, ...(input.options ? { options: input.options } : {}), expectedHeadSha: snapshot.headSha, expectedBranch: target.sourceBranch });
+  const committed = await input.execute({ type: 'commit', message: input.message, ...(input.options ? { options: input.options } : {}),
+    ...(snapshot.integrationState === 'merge' ? { requireMerge: true } : {}), expectedHeadSha: snapshot.headSha, expectedBranch: target.sourceBranch });
   if (committed.result.outcome !== 'completed') return committed;
   input.onCommitted(committed);
   const push: Extract<ProjectGitAction, { type: 'push' }> = {

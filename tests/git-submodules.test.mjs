@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
-import { executeProjectGitAction, getProjectGitSubmodules, getProjectGitSubmodulePreview } from '../packages/git-core/dist/index.js';
+import { executeProjectGitAction, getProjectGitConflictRevision, getProjectGitRepositorySnapshot, getProjectGitStagePreview, getProjectGitSubmodules, getProjectGitSubmodulePreview, readProjectGitConflict } from '../packages/git-core/dist/index.js';
 import { startGitServer } from '../packages/git-server/dist/index.js';
 import { createFileSecretStore } from '../packages/git-server/dist/securityCore.js';
 import { createDashboardClientLike } from '../apps/desktop/src/renderer/api/clientBootstrap.ts';
@@ -38,6 +38,62 @@ test('add stages only the gitlink and shared config, keeps unrelated changes and
   assert.equal(module.branch, 'feature/module'); assert.equal(module.recordedSha, await git(f.source, 'rev-parse', 'HEAD')); assert.equal(module.headSha, module.recordedSha); assert.equal(module.initialized, true);
   assert.equal(await git(f.cwd, 'diff', '--cached', '--name-only'), '.gitmodules\napps/child'); assert.equal(await readFile(join(f.cwd, 'file.txt'), 'utf8'), 'unrelated parent draft\n');
   assert.equal((await git(f.cwd, 'config', '--local', '--list')).includes('protocol.file.allow'), false); assert.ok(before.includes('user.name'));
+});
+
+test('stage resolves a submodule merge conflict at the checked-out commit and preserves child edits', async t => {
+  const f = await fixture(t);
+  const path = 'apps/child';
+  const cwd = await realpath(f.cwd);
+  const child = await f.add(path);
+  const base = await git(child, 'rev-parse', 'HEAD');
+  await git(f.source, 'commit', '--allow-empty', '-m', 'current child');
+  const current = await git(f.source, 'rev-parse', 'HEAD');
+  await git(f.source, 'switch', '-c', 'incoming', base);
+  await git(f.source, 'commit', '--allow-empty', '-m', 'incoming child');
+  const incoming = await git(f.source, 'rev-parse', 'HEAD');
+  await git(child, '-c', 'protocol.file.allow=always', 'fetch', 'origin');
+
+  await git(f.cwd, 'switch', '-c', 'incoming');
+  await git(child, 'switch', '--detach', incoming);
+  await git(f.cwd, 'commit', '-am', 'incoming gitlink');
+  const incomingParent = await git(f.cwd, 'rev-parse', 'HEAD');
+  await git(f.cwd, 'switch', 'main');
+  await git(child, 'switch', '--detach', current);
+  await git(f.cwd, 'commit', '-am', 'current gitlink');
+  const currentParent = await git(f.cwd, 'rev-parse', 'HEAD');
+  await assert.rejects(() => git(f.cwd, 'merge', '--no-edit', 'incoming'));
+
+  const conflict = await readProjectGitConflict(f.cwd, path);
+  assert.equal(conflict.kind, 'gitlink');
+  assert.deepEqual(conflict.indexStages.map(stage => stage.oid), [base, current, incoming]);
+  assert.equal(conflict.worktreeGitlinkSha, current);
+  const revision = await getProjectGitConflictRevision(cwd, path);
+  const preview = await getProjectGitStagePreview(f.cwd, { paths: [path] });
+  const stage = expectedFingerprint => executeProjectGitAction(f.cwd, { type: 'stage', paths: [path], largeFileReview: { expectedFingerprint } }, undefined, env);
+
+  await git(child, 'update-ref', 'HEAD', incoming);
+  assert.notEqual(await getProjectGitConflictRevision(cwd, path), revision);
+  assert.equal((await readProjectGitConflict(f.cwd, path)).worktreeGitlinkSha, incoming);
+  await assert.rejects(() => stage(preview.fingerprint), { code: 'ASTRAGIT_GIT_STAGE_CHANGED' });
+  assert.notEqual(await git(f.cwd, 'ls-files', '--unmerged'), '');
+
+  await writeFile(join(child, 'file.txt'), 'uncommitted child edit\n');
+  const reviewed = await getProjectGitStagePreview(f.cwd, { paths: [path] });
+  assert.deepEqual(reviewed.largeFiles, []);
+  assert.equal((await stage(reviewed.fingerprint)).outcome, 'completed');
+  const snapshot = await getProjectGitRepositorySnapshot(f.cwd);
+  assert.deepEqual(snapshot.conflictFiles, []);
+  assert.equal(snapshot.integrationState, 'merge');
+  assert.equal(snapshot.fileStatuses.find(file => file.path === path).indexStatus, 'M');
+  assert.equal(await git(f.cwd, 'rev-parse', `:${path}`), incoming);
+
+  const commit = () => executeProjectGitAction(f.cwd, { type: 'commit', message: 'Resolve submodule merge', requireMerge: true }, undefined, env);
+  assert.equal((await commit()).outcome, 'completed');
+  const [, ...parents] = (await git(f.cwd, 'rev-list', '--parents', '-n', '1', 'HEAD')).split(' ');
+  assert.deepEqual(parents, [currentParent, incomingParent]);
+  await assert.rejects(commit, { code: 'ASTRAGIT_GIT_INTEGRATION_CHANGED' });
+  assert.match(await git(f.cwd, 'ls-tree', 'HEAD', '--', path), new RegExp(`^160000 commit ${incoming}\\t`, 'u'));
+  assert.equal(await readFile(join(child, 'file.txt'), 'utf8'), 'uncommitted child edit\n');
 });
 
 test('adopting and unregistering an existing repository preserves dirty and untracked content and its Git identity', async t => {

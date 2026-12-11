@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { hasUnresolvedGitConflictMarkers } from '@astragit/shared';
 import { GitHistoryReader } from './gitFileHistory.js';
 import { gitFileSelection } from './gitFileTracking.js';
-import { parseGitConflictMarkerSize, workingConflictHasMarkers } from './gitProjectConflict.js';
+import { parseGitConflictMarkerSize, readGitlinkCheckout, workingConflictHasMarkers } from './gitProjectConflict.js';
 
 export const defaultGitLargeFileThreshold = 10 * 1024 * 1024;
 export interface GitLargeFileReview { thresholdBytes?: number; skipWarning?: boolean; expectedFingerprint?: string }
@@ -49,7 +49,7 @@ async function inspect(cwd: string, path: string) {
       if (!entry.isDirectory() || entry.isSymbolicLink()) throw fail('PATH', '暂存路径经过符号链接或已变化的目录，请重新选择实际仓库内的文件。');
     } else {
       const identity = [path, entry.dev, entry.ino, entry.mode, entry.size, entry.mtimeMs, entry.ctimeMs, entry.isSymbolicLink() ? await readlink(absolute) : ''];
-      return { identity, size: entry.isFile() ? entry.size : 0, regular: entry.isFile() };
+      return { identity, size: entry.isFile() ? entry.size : 0, regular: entry.isFile(), directory: entry.isDirectory() };
     }
   }
   throw fail('PATH', '暂存路径无效。');
@@ -67,10 +67,27 @@ async function collect(cwd: string, input: GitStagePreviewInput, runtime: Runtim
     for (const path of text.split('\0').filter(Boolean)) candidates.add(path);
     if (candidates.size > 100_000) throw fail('TOO_LARGE', '暂存范围超过十万项，请按目录分批暂存。');
   }
+  const unmerged = new Set<string>();
+  const gitlinks = new Set<string>();
+  for (const record of index.split('\0')) {
+    const split = record.indexOf('\t');
+    if (split < 0 || !/ [123]$/u.test(record.slice(0, split))) continue;
+    const path = record.slice(split + 1);
+    unmerged.add(path);
+    if (record.startsWith('160000 ')) gitlinks.add(path);
+  }
   const metadata: unknown[] = []; const sizes = new Map<string, number>();
+  const textConflicts = new Set<string>();
   for (const path of [...candidates].sort()) {
-    runtime.signal?.throwIfAborted(); gitFileSelection([path]); const value = await inspect(cwd, path); metadata.push(value.identity);
-    if (value.regular) sizes.set(path, value.size);
+    runtime.signal?.throwIfAborted();
+    gitFileSelection([path]);
+    const value = await inspect(cwd, path);
+    if (value.directory && gitlinks.has(path)) value.identity.push(await readGitlinkCheckout(join(cwd, path), runtime));
+    metadata.push(value.identity);
+    if (value.regular) {
+      sizes.set(path, value.size);
+      if (unmerged.has(path)) textConflicts.add(path);
+    }
   }
   const largeFiles: GitStagePreview['largeFiles'] = []; const lfsFiles: string[] = []; let attributes = '';
   if (sizes.size) {
@@ -84,20 +101,15 @@ async function collect(cwd: string, input: GitStagePreviewInput, runtime: Runtim
       else if (sizes.get(path!)! >= input.thresholdBytes!) largeFiles.push({ path: path!, byteLength: sizes.get(path!)! });
     }
   }
-  const unmerged = new Set<string>();
-  for (const record of index.split('\0')) {
-    const split = record.indexOf('\t');
-    if (split > 0 && / [123]$/u.test(record.slice(0, split)) && sizes.has(record.slice(split + 1))) unmerged.add(record.slice(split + 1));
-  }
   let conflictAttributes = '';
-  if (unmerged.size) {
-    conflictAttributes = await reader.text(['check-attr', '-z', '--stdin', 'conflict-marker-size'], [...unmerged].join('\0') + '\0');
+  if (textConflicts.size) {
+    conflictAttributes = await reader.text(['check-attr', '-z', '--stdin', 'conflict-marker-size'], [...textConflicts].join('\0') + '\0');
     const fields = conflictAttributes.split('\0');
-    if (fields.pop() !== '' || fields.length !== unmerged.size * 3) throw fail('READ', 'Git 未返回完整的冲突标记属性。');
+    if (fields.pop() !== '' || fields.length !== textConflicts.size * 3) throw fail('READ', 'Git 未返回完整的冲突标记属性。');
     const blocked: string[] = [];
     for (let position = 0; position < fields.length; position += 3) {
       const path = fields[position]!;
-      if (fields[position + 1] !== 'conflict-marker-size' || !unmerged.delete(path)) throw fail('READ', 'Git 返回了无效的冲突标记属性。');
+      if (fields[position + 1] !== 'conflict-marker-size' || !textConflicts.delete(path)) throw fail('READ', 'Git 返回了无效的冲突标记属性。');
       const markerSize = parseGitConflictMarkerSize(fields[position + 2]!);
       if (await workingConflictHasMarkers(cwd, path, markerSize, hasUnresolvedGitConflictMarkers, runtime.signal)) blocked.push(path);
     }

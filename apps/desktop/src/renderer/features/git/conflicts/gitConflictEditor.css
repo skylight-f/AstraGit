@@ -30,6 +30,10 @@
 .git-conflict-line-incoming { background:#e7eefb; }
 .git-conflict-line-conflict { background:var(--base-status-warning-bg); }
 .git-conflict-missing,.git-conflict-placeholder,.git-conflict-unsupported { padding:20px; color:var(--base-text-secondary); line-height:1.7; }
+.git-conflict-gitlink { padding:var(--base-space-4); }
+.git-conflict-gitlink dl { display:grid; gap:var(--base-space-3); margin:0 0 var(--base-space-4); }
+.git-conflict-gitlink dt { color:var(--base-text-secondary); }
+.git-conflict-gitlink dd { margin:var(--base-space-1) 0 0; overflow-wrap:anywhere; user-select:text; }
 .git-conflict-delete-result { padding:20px; color:var(--base-status-danger-text); line-height:1.7; overflow:auto; scrollbar-gutter:stable; min-height:0; }
 .git-conflict-base { flex:0 0 auto; padding:4px 12px; background:#f7f8fa; border-bottom:1px solid #e2e5ed; }
 .git-conflict-base summary { cursor:pointer; color:#647087; }

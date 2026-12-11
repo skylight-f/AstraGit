@@ -73,7 +73,7 @@ export type { GitIgnoreInput, GitIgnorePreview, GitIgnoreScope } from './gitIgno
 export type { GitFileIntent, GitFileLocation } from './gitFileLocation.js';
 export type { GitResetMode, GitWritePreview } from './gitDestructivePreview.js';
 export type { ProjectGitRepositorySettings, RepositorySettingsAction } from './gitRepositorySettings.js';
-import { readConflictWorktreeRevision, readProjectConflict, saveProjectConflict, type ProjectGitConflictFile, type ProjectGitConflictWriteResult, type SaveProjectGitConflictInput } from './gitProjectConflict.js';
+import { discardProjectConflicts, readConflictWorktreeRevision, readProjectConflict, saveProjectConflict, type ProjectGitConflictFile, type ProjectGitConflictWriteResult, type SaveProjectGitConflictInput } from './gitProjectConflict.js';
 export type { ProjectGitConflictFile, ProjectGitConflictIndexStage, ProjectGitConflictWriteResult, SaveProjectGitConflictInput } from './gitProjectConflict.js';
 export { readSelectedCommitFingerprint, readSelectedGitCommitChanges, type GitCommitSelectionMode } from './gitCommitSelectionContext.js';
 
@@ -211,7 +211,7 @@ export type ProjectGitAction =
   | { type: 'skip_integration'; kind: 'rebase' | 'cherry_pick' | 'revert' | 'am'; expectedFingerprint: string; discardNestedRepositories?: boolean }
   | RepositorySettingsAction
   | { type: 'amend_commit'; message: string; options?: GitCommitOptions; expectedHeadSha: string; expectedBranch: string; expectedIndexFingerprint: string }
-  | { type: 'discard'; paths: string[] }
+  | { type: 'discard'; paths: string[]; useCurrentConflictVersion?: boolean }
   | { type: 'delete_untracked'; paths: string[] }
   | { type: 'rename_branch'; branchName: string; newName: string }
   | { type: 'create_tag'; tagName: string; revision: string; message?: string; annotated?: boolean; expectedTargetSha?: string }
@@ -232,7 +232,7 @@ export type ProjectGitAction =
   | { type: 'import_patch'; patch: GitPatchInput; expectedFingerprint: string }
   | { type: 'apply_line_changes'; input: GitLineChange; largeFileReview?: GitLargeFileReview }
   | { type: 'apply_patch'; patch: string; reverse?: boolean; target?: 'index' | 'worktree' }
-  | { type: 'commit'; message: string; options?: GitCommitOptions; paths?: string[]; selectionMode?: 'worktree' | 'staged'; expectedFingerprint?: string; expectedHeadSha?: string; expectedBranch?: string }
+  | { type: 'commit'; message: string; options?: GitCommitOptions; paths?: string[]; selectionMode?: 'worktree' | 'staged'; expectedFingerprint?: string; expectedHeadSha?: string; expectedBranch?: string; requireMerge?: boolean }
   | { type: 'push'; remote?: string; sourceBranch?: string; targetBranch?: string; setUpstream?: boolean; forceWithLease?: boolean; pushTags?: boolean; pushAllTags?: boolean; expectedHeadSha?: string; expectedBranch?: string }
   | { type: 'pull'; remote?: string; targetBranch?: string; strategy: 'rebase' | 'merge'; commitMerge?: boolean; includeMergeLog?: boolean; noFastForward?: boolean }
   | { type: 'update'; strategy: 'merge' | 'rebase' | 'reset'; smart?: boolean }
@@ -1521,7 +1521,7 @@ export async function getProjectGitConflictRevision(cwd: string, path?: string, 
     if (canonicalFilesystemPath(root) !== cwd) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', '所选目录不是 Git 仓库根目录。');
     const [index, worktree] = await Promise.all([
       runGit(cwd, ['ls-files', '--unmerged', '-z']),
-      path ? readConflictWorktreeRevision(cwd, path) : '',
+      path ? readConflictWorktreeRevision(cwd, path, signal) : '',
     ]);
     return createHash('sha256').update(JSON.stringify([index.stdout, worktree])).digest('hex');
   });
@@ -1690,11 +1690,17 @@ async function executeProjectGitActionInternal(cwd: string, action: ProjectGitAc
     }
     case 'discard': {
       const paths = requireRepositoryPaths(repositoryPath, action.paths);
+      if (action.useCurrentConflictVersion) {
+        const execution = projectGitExecution.getStore();
+        const output = await discardProjectConflicts(repositoryPath, paths, (command, index, input) =>
+          projectGitExecution.run({ ...execution, env: { ...execution?.env, ...(index ? { GIT_INDEX_FILE: index } : {}) } }, () => runGit(repositoryPath, command, input)));
+        return { ...await finishProjectGitAction(repositoryPath, action.type, output), outcome: 'completed' };
+      }
       const status = await getGitStatus(repositoryPath);
-      if (status.conflictFiles.length || paths.some((path) => !status.fileStatuses.some((file) => file.path === path && file.indexStatus !== '?')))
-        throw gitCoreError('ASTRAGIT_GIT_DISCARD_INVALID', '只能丢弃已跟踪文件的未暂存修改；未跟踪文件和冲突文件不会被删除。');
-      args = ['--literal-pathspecs', 'restore', '--worktree', '--', ...paths];
-      break;
+      if (paths.some(path => status.conflictFiles.includes(path) || !status.fileStatuses.some(file => file.path === path && file.indexStatus !== '?')))
+        throw gitCoreError('ASTRAGIT_GIT_DISCARD_INVALID', '只能丢弃所选已跟踪文件的未暂存修改。');
+      const output = await runGit(repositoryPath, ['--literal-pathspecs', 'restore', '--worktree', '--', ...paths]);
+      return { ...await finishProjectGitAction(repositoryPath, action.type, output), outcome: 'completed' };
     }
     case 'delete_untracked': {
       const output = await deleteUntrackedFiles(repositoryPath, action.paths);
@@ -1806,6 +1812,7 @@ async function executeProjectGitActionInternal(cwd: string, action: ProjectGitAc
     }
     case 'commit': {
       const message = requireSafeGitText(action.message, 'commit message');
+      if (action.requireMerge && await readIntegrationState(repositoryPath) !== 'merge') throw gitCoreError('ASTRAGIT_GIT_INTEGRATION_CHANGED', '待提交的合并已变化，请刷新仓库。');
       if ((action.expectedHeadSha !== undefined && action.expectedHeadSha !== context.headSha) || (action.expectedBranch !== undefined && action.expectedBranch !== context.branch)) {
         throw gitCoreError('ASTRAGIT_GIT_SELECTION_CHANGED', '当前分支或提交已变化，请刷新更改后重新确认提交范围。');
       }

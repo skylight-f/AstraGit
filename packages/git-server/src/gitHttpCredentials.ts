@@ -25,7 +25,13 @@ export function gitHttpCredentialTarget(address: string) {
   } catch { return null; }
 }
 
-export function parseGitRemoteSignInTarget(input: Record<string, unknown>) {
+export function parseGitRemoteSignInTarget(input: Record<string, unknown>): {
+  remote: string;
+  direction: 'fetch' | 'push';
+  url: string;
+  allowHttp: boolean;
+  reuseForGitService: boolean;
+} {
   const { remote, direction, url, allowHttp, reuseForGitService } = input;
   if (!isGitCredentialField(remote, 1024) || (direction !== 'fetch' && direction !== 'push') || !isGitCredentialField(url, 4096)) {
     throw projectError('ASTRAGIT_GIT_REMOTE_SIGN_IN_INVALID', '请选择要登录的 Git 远端。');

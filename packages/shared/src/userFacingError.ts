@@ -511,6 +511,7 @@ const explanations: ReadonlyArray<readonly [codes: readonly string[], explanatio
   [['ASTRAGIT_GIT_PATH_REQUIRED'], ['请先选择要操作的文件。', 'Select the files to act on first.']],
   [['ASTRAGIT_GIT_PATH_INVALID'], ['所选文件路径无效或不属于这个仓库，操作未执行。请刷新并在对应仓库中重新选择文件。', 'The selected file path is invalid or outside this repository, so the action was not performed. Refresh and select files in the correct repository.']],
   [['ASTRAGIT_GIT_DISCARD_INVALID'], ['只能放弃已跟踪文件的未暂存修改。请重新检查所选文件；未跟踪文件和冲突文件不会通过此操作删除。', 'Only unstaged changes to tracked files can be discarded here. Review the selected files; this action does not delete untracked or conflicted files.']],
+  [['ASTRAGIT_GIT_CONFLICT_DISCARD_INVALID'], ['所选路径已变化或包含子模块、目录。请刷新文件状态，重新选择仍有冲突的文件。', 'The selected paths changed or include a submodule or directory. Refresh the file status and select files that are still conflicted.', 'check']],
   [['ASTRAGIT_GIT_DELETE_UNTRACKED_CHANGED'], ['所选路径已发生变化，请刷新后重新选择未跟踪文件。', 'The selected paths changed. Refresh and select the untracked files again.']],
   [['ASTRAGIT_GIT_DELETE_UNTRACKED_FAILED'], ['未能删除全部所选文件，请刷新仓库并核对剩余文件。', 'Some selected files could not be deleted. Refresh the repository and check which files remain.']],
   [['ASTRAGIT_GIT_PATCH_INVALID', 'ASTRAGIT_GIT_PATCH_TARGET_INVALID'], ['所选差异区块无效、过大或已变化，操作未执行。请刷新差异后重新选择区块。', 'The selected diff hunk is invalid, too large, or has changed, so the action was not performed. Refresh the diff and select the hunk again.']],

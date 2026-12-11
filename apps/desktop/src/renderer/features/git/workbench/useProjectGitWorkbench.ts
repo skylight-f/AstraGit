@@ -747,7 +747,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
           if (confirmation) {
             const paths = value.type === 'discard' || value.type === 'delete_untracked' ? value.paths : undefined;
             const scope = paths ? repository.name : `${repository.name} · ${target.ref}`;
-            const confirmLabel = value.type === 'delete_untracked' ? label('删除', 'Delete') : undefined;
+            const confirmLabel = value.type === 'delete_untracked' ? label('删除', 'Delete') : value.type === 'discard' ? label('丢弃', 'Discard') : undefined;
             setMenuConfirmation({ title, description: `${scope}\n${confirmation}`, paths, danger, confirmLabel, run: async () => (await execute(repository, value, title)) !== null });
           }
           else return execute(repository, value, title).then(() => {});
@@ -783,7 +783,8 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
       }
       items.push({ label: label('使用外部工具比较所选文件…', 'Compare selected files with external tool…'), disabled: busy !== null || !paths.length, run: () => setExternalToolRequest({ repository, input: { mode: 'diff', paths, stage: target.stage === 'staged' ? 'staged' : 'unstaged' } }) });
       const conflictPaths = target.kind === 'file' ? stagePaths.filter(path => conflicts.has(path)) : [];
-      if (conflictPaths.length) items.push({ label: label(`外部合并所选冲突 (${conflictPaths.length})…`, `Merge selected conflicts externally (${conflictPaths.length})…`), disabled: busy !== null, run: () => setExternalToolRequest({ repository, input: { mode: 'merge', paths: conflictPaths } }) });
+      const externalMergePaths = conflictPaths.filter(path => !repository.snapshot.submodules?.some(module => module.path === path));
+      if (externalMergePaths.length) items.push({ label: label(`外部合并所选冲突 (${externalMergePaths.length})…`, `Merge selected conflicts externally (${externalMergePaths.length})…`), disabled: busy !== null, run: () => setExternalToolRequest({ repository, input: { mode: 'merge', paths: externalMergePaths } }) });
       if (multiple) menuTitle = label(`已选择 ${stagePaths.length} 个文件`, `${stagePaths.length} files selected`);
       items.push({ label: label('导出所选文件补丁…', 'Export selected files as patch…'), disabled: !paths.length || busy !== null, run: () => setPatchRequest({ repository, mode: 'export', paths, scope: target.stage === 'staged' ? 'staged' : 'unstaged' }) });
       const stageLabel = target.stage === 'staged' ? label('取消暂存', 'Unstage') : label('暂存', 'Stage');
@@ -809,6 +810,13 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
       const trackedPaths = target.kind === 'directory' ? [target.ref] : paths.filter(path => files.some(file => file.path === path && file.indexStatus !== '?' && file.indexStatus !== 'D'));
       items.push({ label: target.kind === 'directory' ? label('停止跟踪此目录…', 'Stop tracking this directory…') : paths.length > 1 ? label(`停止跟踪所选已跟踪文件 (${trackedPaths.length})…`, `Stop tracking selected tracked files (${trackedPaths.length})…`) : label('停止跟踪…', 'Stop tracking…'), disabled: busy !== null || !trackedPaths.length, run: () => setStopTrackingRequest({ repository, paths: trackedPaths }) });
       if (target.stage !== 'staged') {
+        const discardConflicts = stagePaths.filter(path => conflicts.has(path) && !repository.snapshot.submodules?.some(module => module.path === path));
+        if (discardConflicts.length) action(
+          discardConflicts.length > 1 ? label(`丢弃所选冲突更改 (${discardConflicts.length})…`, `Discard selected conflict changes (${discardConflicts.length})…`) : label('丢弃冲突更改…', 'Discard conflict changes…'),
+          { type: 'discard', paths: discardConflicts, useCurrentConflictVersion: true },
+          label('将丢弃下列文件在工作区中的冲突内容，采用 Git 的当前侧并将结果标记为已解决。当前侧已删除的文件会从工作区移除。此操作无法撤销。', 'Discard the working-tree conflict contents of the files below, use the current Git side, and mark the result resolved. Files deleted on the current side will be removed from the working tree. This cannot be undone.'),
+          true,
+        );
         const untracked = target.kind === 'file' ? paths.filter(path => files.some(file => file.path === path && file.category === 'untracked' && !file.path.endsWith('/'))) : [];
         if (untracked.length) action(
           multiple ? label(`删除 ${untracked.length} 个所选未跟踪文件…`, `Delete ${untracked.length} selected untracked files…`) : label('删除文件…', 'Delete file…'),
@@ -818,12 +826,12 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
           sourceLocked,
         );
         const tracked = paths.filter(path => !untracked.includes(path) && files.some(file => file.path === path && file.indexStatus !== '?'));
-        if (tracked.length || !untracked.length) action(
+        if (tracked.length || (!untracked.length && !discardConflicts.length)) action(
           multiple ? label(`丢弃所选未暂存修改 (${tracked.length})…`, `Discard selected unstaged changes (${tracked.length})…`) : label('丢弃未暂存修改…', 'Discard unstaged changes…'),
           { type: 'discard', paths: tracked },
           label(`将 ${tracked.length} 个已跟踪文件恢复为暂存区内容。未跟踪文件不会被删除。此操作无法撤销。`, `Restore ${tracked.length} tracked files from the index. Untracked files are kept. This cannot be undone.`),
           true,
-          !tracked.length || repository.snapshot.conflictFiles.length > 0,
+          !tracked.length,
         );
       }
       if (target.kind !== 'stage') items.push({ label: multiple ? label('复制所选相对路径', 'Copy selected relative paths') : label('复制相对路径', 'Copy relative path'), run: () => copy(target.kind === 'file' ? stagePaths.join('\n') : target.ref) });

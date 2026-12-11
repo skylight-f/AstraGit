@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { acceptConflictBlock, parseConflictBlocks, userFacingErrorCause, type ConflictBlockChoice } from '@astragit/shared';
 import type { DashboardClient, ProjectGitConflictFile, ProjectGitRepositorySnapshot } from '../../../api/apiClient.js';
 import { VisibleApplicationError } from '../../../ui/ApplicationErrorDialog.js';
+import { Button } from '../../../ui/Button.js';
 import { ModalPortal } from '../../../ui/ModalPortal.js';
 import { notifyProjectGitChanged } from '../workbench/projectGitWorkbenchState.js';
 import { GitPaneSeparator } from '../components/GitPaneSeparator.js';
@@ -20,6 +21,7 @@ interface ConflictEditorProps {
   disabled?: boolean;
   revision?: string;
   onExternalMerge?: () => void;
+  onStageGitlink: () => void;
   onSaved: (result: { resolved: boolean; snapshot?: ProjectGitRepositorySnapshot }) => void | Promise<void>;
 }
 const memoryDrafts = new Map<string, Draft>();
@@ -136,6 +138,7 @@ function ConflictDocument(props: ConflictEditorProps) {
   const stale = requiresReload || Boolean(file && draft && file.fingerprint !== draft.fingerprint);
   const locked = busy || loading || props.disabled;
   const editable = Boolean(file?.editable && file.kind === 'text');
+  const gitlink = file?.kind === 'gitlink' ? file : null;
   const previousRevision = useRef(props.revision);
   useEffect(() => {
     if (props.disabled || busy || previousRevision.current === props.revision) return;
@@ -269,10 +272,31 @@ function ConflictDocument(props: ConflictEditorProps) {
       {missing ? <p className="git-conflict-missing">{text('此侧已删除文件', 'The file is deleted on this side')}</p> : <ConflictTextEditor zh={props.zh} path={props.filePath} label={side === 'current' ? text('当前版本代码', 'Current version code') : text('传入版本代码', 'Incoming version code')} content={content} readOnly regions={content ? [{ start: 0, end: content.length, kind: side }] : []} />}
     </section>;
   };
-  return <section className="git-conflict-editor" aria-label={text('合并编辑器', 'Merge editor')} aria-busy={loading || busy}>
+  const title = gitlink ? text('子模块引用冲突', 'Submodule reference conflict') : text('合并编辑器', 'Merge editor');
+  return <section className="git-conflict-editor" aria-label={title} aria-busy={loading || busy}>
     <header className="git-conflict-heading">
-      <div><strong title={props.filePath}>{props.filePath}</strong><small>{text('合并编辑器', 'Merge editor')}{document?.dirty ? text(' · 未保存', ' · Unsaved') : ''}</small></div>{props.onExternalMerge ? <button type="button" disabled={locked} onClick={props.onExternalMerge}>{text('使用外部合并工具…', 'Use external merge tool…')}</button> : null}<button type="button" disabled={locked} onClick={() => void reload()}>{text('重新载入', 'Reload')}</button></header>
-    {loading ? <p className="git-conflict-placeholder">{text('正在读取工作区及冲突的三个版本…', 'Loading the working tree and three conflict versions…')}</p> : file && editable ? <>
+      <div><strong title={props.filePath}>{props.filePath}</strong><small>{title}{document?.dirty ? text(' · 未保存', ' · Unsaved') : ''}</small></div>{props.onExternalMerge && !gitlink ? <button type="button" disabled={locked} onClick={props.onExternalMerge}>{text('使用外部合并工具…', 'Use external merge tool…')}</button> : null}<button type="button" disabled={locked} onClick={() => void reload()}>{text('重新载入', 'Reload')}</button></header>
+    {loading ? <p className="git-conflict-placeholder">{text('正在读取工作区及冲突的三个版本…', 'Loading the working tree and three conflict versions…')}</p> : gitlink ? (
+      <div className="git-conflict-gitlink">
+        <dl>
+          {gitlink.indexStages.map(stage => (
+            <div key={stage.stage}>
+              <dt>{stage.stage === 1 ? text('共同祖先', 'Base') : stage.stage === 2 ? text('当前版本', 'Current') : text('传入版本', 'Incoming')}</dt>
+              <dd><code>{stage.oid}</code></dd>
+            </div>
+          ))}
+          <div>
+            <dt>{text('子模块当前检出的提交', 'Checked-out submodule commit')}</dt>
+            <dd>{gitlink.worktreeGitlinkSha ? <code>{gitlink.worktreeGitlinkSha}</code> : text('未检出', 'Unavailable')}</dd>
+          </div>
+        </dl>
+        {gitlink.worktreeGitlinkSha ? (
+          <Button variant="primary" size="compact" disabled={locked || requiresReload} onClick={props.onStageGitlink}>
+            {text('暂存当前检出的提交', 'Stage checked-out commit')}
+          </Button>
+        ) : <p>{text('请在子模块中检出要保留的提交，再暂存。', 'Check out the commit to keep in the submodule, then stage it.')}</p>}
+      </div>
+    ) : file && editable ? <>
       {stale ? <p className="git-conflict-warning" role="alert">{requiresReload ? text('当前磁盘或暂存状态需要重新核对，本地草稿已保留。请重新载入后再保存。', 'The current disk or index state needs review. Your local draft is preserved. Reload before saving.') : text('文件或索引已在外部变化，本地草稿已保留。请复制草稿或重新载入并核对后再保存。', 'The file or index changed externally. Your local draft is preserved. Copy the draft or reload and review before saving.')}</p> : null}
       <div className="git-conflict-toolbar">
         <strong>{parsed.blocks.length ? text(`冲突 ${index + 1} / ${parsed.blocks.length}`, `Conflict ${index + 1} / ${parsed.blocks.length}`) : text('没有剩余冲突标记', 'No conflict markers remain')}</strong>
@@ -299,7 +323,7 @@ function ConflictDocument(props: ConflictEditorProps) {
       </div>
       {parsed.issues.length ? <p className="git-conflict-warning" role="alert">{text(`第 ${parsed.issues[0]!.line} 行的冲突标记不完整。请手动整理后再标记为已解决。`, `Conflict markers at line ${parsed.issues[0]!.line} are incomplete. Edit them before marking the file resolved.`)}</p> : null}
       <footer className="git-conflict-footer"><span>{parsed.blocks.length ? text(`剩余 ${parsed.blocks.length} 处冲突`, `${parsed.blocks.length} conflicts remaining`) : text('核对结果后完成此文件', 'Review the result to complete this file')}</span><button type="button" disabled={locked || stale || deletionUnconfirmed || !document?.dirty} onClick={() => void save(false)}>{text('保存工作区', 'Save working tree')}</button><button type="button" className="git-conflict-complete" disabled={locked || stale || deletionUnconfirmed || !parsed.canComplete} onClick={() => void save(true)}>{text('保存并标记为已解决', 'Save and mark resolved')}</button></footer>
-    </> : file ? <div className="git-conflict-unsupported"><h3>{text('此冲突不能在文本编辑器中处理', 'This conflict cannot be resolved in the text editor')}</h3><p>{file.kind === 'binary' ? text('文件包含二进制或非 UTF-8 内容。', 'The file contains binary or non-UTF-8 content.') : file.kind === 'gitlink' ? text('此项是子模块引用冲突。', 'This is a submodule reference conflict.') : file.kind === 'symlink' ? text('此项是符号链接冲突。', 'This is a symbolic link conflict.') : file.kind === 'too_large' ? text('文件超出内置编辑器的大小限制。', 'The file exceeds the built-in editor size limit.') : text('此文件类型不支持内置文本合并。', 'This file type does not support built-in text merging.')}</p><p>{text('请在外部工具中处理并暂存，完成后重新载入仓库。不会用文本覆盖此文件。', 'Resolve and stage it in an external tool, then reload the repository. This file will not be overwritten with text.')}</p></div> : null}
+    </> : file ? <div className="git-conflict-unsupported"><h3>{text('此冲突不能在文本编辑器中处理', 'This conflict cannot be resolved in the text editor')}</h3><p>{file.kind === 'binary' ? text('文件包含二进制或非 UTF-8 内容。', 'The file contains binary or non-UTF-8 content.') : file.kind === 'symlink' ? text('此项是符号链接冲突。', 'This is a symbolic link conflict.') : file.kind === 'too_large' ? text('文件超出内置编辑器的大小限制。', 'The file exceeds the built-in editor size limit.') : text('此文件类型不支持内置文本合并。', 'This file type does not support built-in text merging.')}</p><p>{text('请在外部工具中处理并暂存，完成后重新载入仓库。不会用文本覆盖此文件。', 'Resolve and stage it in an external tool, then reload the repository. This file will not be overwritten with text.')}</p></div> : null}
     {error ? <div className="git-conflict-error" role="alert"><VisibleApplicationError error={error} language={props.zh ? 'zh-CN' : 'en'} /></div> : null}
     {feedback ? <p className="git-conflict-feedback" role="status">{feedback}</p> : null}
     {storageFailed ? <p className="git-conflict-warning" role="alert">{text('本地草稿存储不可用，请保持页面打开并及时保存或复制结果。', 'Local draft storage is unavailable. Keep this page open and save or copy the result.')}</p> : null}

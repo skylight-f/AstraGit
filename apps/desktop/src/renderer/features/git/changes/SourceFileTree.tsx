@@ -40,31 +40,32 @@ export function SourceRepositoryTree(props: Props) {
   const { repository, files } = props;
   const key = `changes:${repository.id}`;
   const conflictPaths = new Set(repository.snapshot.conflictFiles);
-  const selectable = files.filter(file => !conflictPaths.has(file.path));
+  const initializedSubmodules = new Set(repository.snapshot.submodules?.filter(module => module.initialized).map(module => module.path));
+  const canStage = (file: GitFileStatusSummary) => !conflictPaths.has(file.path) || initializedSubmodules.has(file.path);
   const collapsed = props.collapsed.includes(key);
   if (!files.length) return null;
   return <section className="source-git-repository" aria-label={repository.name}>
     <div className="source-git-repository-heading">
       <button type="button" className="source-git-icon source-git-expand" aria-label={`${collapsed ? props.zh ? '展开仓库' : 'Expand repository' : props.zh ? '收起仓库' : 'Collapse repository'} ${repository.name}`} aria-expanded={!collapsed} onClick={() => { props.onSelectRepository(); props.onCollapse(key); }}>{collapsed ? <CaretRight /> : <CaretDown />}</button>
-      <GroupStageCheckbox files={selectable} name={repository.name} zh={props.zh} disabled={props.disabled} onToggle={props.onToggle} />
+      <GroupStageCheckbox files={files.filter(canStage)} conflictPaths={conflictPaths} name={repository.name} zh={props.zh} disabled={props.disabled} onToggle={props.onToggle} />
       <button type="button" className="source-git-repository-focus" onClick={props.onSelectRepository} title={`${repository.name} · ${repository.relativePath} · ${repository.snapshot.branch}`}>
         <SourceRepositoryLabel repository={repository} detail={repository.snapshot.branch} />
       </button>
     </div>
-    {collapsed ? null : <SourceChangeTree {...props} conflictPaths={conflictPaths} prefix="" collapsePrefix={key} />}
+    {collapsed ? null : <SourceChangeTree {...props} conflictPaths={conflictPaths} canStage={canStage} prefix="" collapsePrefix={key} />}
   </section>;
 }
-function GroupStageCheckbox({ files, name, zh, disabled, onToggle }: Pick<Props, 'files' | 'disabled' | 'zh' | 'onToggle'> & { name: string }) {
+function GroupStageCheckbox({ files, conflictPaths, name, zh, disabled, onToggle }: Pick<Props, 'files' | 'disabled' | 'zh' | 'onToggle'> & { name: string; conflictPaths: ReadonlySet<string> }) {
   if (!files.length) return null;
-  const state = stagingCheckboxState(files);
+  const state = stagingCheckboxState(files, conflictPaths);
   const label = state.checked ? (zh ? '取消暂存' : 'Unstage') : (zh ? '暂存全部显示文件' : 'Stage all displayed files');
   return <SourceCheckbox {...state} label={`${label} ${name}`} disabled={disabled} onChange={checked => {
-    const targets = files.filter(file => fileStagingState(file) !== (checked ? 'staged' : 'unstaged'));
+    const targets = files.filter(file => fileStagingState(file, conflictPaths) !== (checked ? 'staged' : 'unstaged'));
     onToggle(targets.map(file => file.path), checked);
   }} />;
 }
 
-function SourceChangeTree(props: Props & { conflictPaths: ReadonlySet<string>; prefix: string; collapsePrefix: string }) {
+function SourceChangeTree(props: Props & { conflictPaths: ReadonlySet<string>; canStage: (file: GitFileStatusSummary) => boolean; prefix: string; collapsePrefix: string }) {
   const folders = new Map<string, GitFileStatusSummary[]>();
   const files: GitFileStatusSummary[] = [];
   for (const file of props.files) {
@@ -83,7 +84,7 @@ function SourceChangeTree(props: Props & { conflictPaths: ReadonlySet<string>; p
       return <div key={folder} className="source-git-directory">
         <div className="source-git-directory-heading">
           <button type="button" className="source-git-icon source-git-expand" aria-label={`${collapsed ? props.zh ? '展开目录' : 'Expand directory' : props.zh ? '收起目录' : 'Collapse directory'} ${path}`} aria-expanded={!collapsed} onClick={() => props.onCollapse(key)}>{collapsed ? <CaretRight /> : <CaretDown />}</button>
-          <GroupStageCheckbox files={children.filter(file => !props.conflictPaths.has(file.path))} name={`${props.repository.name}/${path}`} zh={props.zh} disabled={props.disabled} onToggle={props.onToggle} />
+          <GroupStageCheckbox files={children.filter(props.canStage)} conflictPaths={props.conflictPaths} name={`${props.repository.name}/${path}`} zh={props.zh} disabled={props.disabled} onToggle={props.onToggle} />
           <Folder aria-hidden="true" /><span>{folder.slice(0, -1)}</span><small>{children.length}</small>
         </div>
         {collapsed ? null : <SourceChangeTree {...props} files={children} prefix={path} />}
@@ -91,12 +92,12 @@ function SourceChangeTree(props: Props & { conflictPaths: ReadonlySet<string>; p
     })}
     {files.sort((a, b) => a.path.localeCompare(b.path)).map(file => {
       const conflicted = props.conflictPaths.has(file.path);
-      const staging = fileStagingState(file);
+      const staging = fileStagingState(file, props.conflictPaths);
       const action = staging === 'staged' ? (props.zh ? '取消暂存' : 'Unstage') : staging === 'partial' ? (props.zh ? '暂存剩余改动' : 'Stage remaining changes') : (props.zh ? '暂存' : 'Stage');
       const category = conflicted ? 'conflict' : gitFileStatusCategory(file);
       const submodule = props.repository.snapshot.submodules?.some(module => module.path === file.path);
       return <div key={file.path} className={`source-git-file${props.focusedPath === file.path ? ' is-active' : ''}`}>
-        {!conflicted ? <SourceCheckbox label={`${action} ${props.repository.name}/${file.path}`} checked={staging === 'staged'} mixed={staging === 'partial'} disabled={props.disabled} onChange={checked => props.onToggle([file.path], checked)} /> : null}
+        {props.canStage(file) ? <SourceCheckbox label={`${action} ${props.repository.name}/${file.path}`} checked={staging === 'staged'} mixed={staging === 'partial'} disabled={props.disabled} onChange={checked => props.onToggle([file.path], checked)} /> : null}
         <button type="button" data-git-file-select aria-current={props.focusedPath === file.path || undefined}
           onClick={event => { event.currentTarget.focus({ preventScroll: true }); props.onFocus(file.path); }}
           title={`${file.originalPath ? `${file.originalPath} → ` : ''}${file.path} · ${gitFileStatusLabel(category, props.zh)}`}>

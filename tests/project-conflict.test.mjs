@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
-import { getProjectGitRepositorySnapshot, readProjectGitConflict, saveProjectGitConflict } from '../packages/git-core/dist/index.js';
+import { executeProjectGitAction, getProjectGitRepositorySnapshot, readProjectGitConflict, saveProjectGitConflict } from '../packages/git-core/dist/index.js';
 import { gitFileStagePaths } from '../apps/desktop/src/renderer/features/git/changes/gitFileStages.ts';
 import { startGitServer } from '../packages/git-server/dist/index.js';
 import { createFileSecretStore } from '../packages/git-server/dist/securityCore.js';
@@ -67,6 +67,38 @@ test('stale worktree and resolved index snapshots cannot overwrite newer edits',
   const fresh = await f.read(); await f.git('add', '--', f.path);
   await rejectsCode(() => f.save(fresh, { content: 'stale resolved content\n', markResolved: true }), 'ASTRAGIT_GIT_CONFLICT_NOT_FOUND');
   assert.equal(await f.git('show', `:${f.path}`), 'external editor changed this');
+});
+
+test('discard resolves only the selected conflict using its current index side', async t => {
+  const f = await fixture(t);
+  const file = await f.read();
+  await writeFile(join(f.repository, 'other.txt'), 'unrelated edit\n');
+  assert.equal((await executeProjectGitAction(f.repository, { type: 'discard', paths: ['other.txt'] })).outcome, 'completed');
+  assert.equal(await readFile(join(f.repository, 'other.txt'), 'utf8'), 'other base\n');
+  assert.equal((await f.read()).fingerprint, file.fingerprint);
+  const [base, , incoming] = file.indexStages;
+  const zero = '0'.repeat(base.oid.length);
+  const chosen = await f.git('rev-parse', 'HEAD~1:other.txt');
+  await gitInput(f.repository, ['update-index', '-z', '--index-info'],
+    `100644 ${chosen} 2\t${f.path}\0` +
+    `0 ${zero}\tother.txt\0` +
+    `100644 ${base.oid} 1\tother.txt\0` +
+    `100644 ${incoming.oid} 3\tother.txt\0`);
+  await f.put('manual merge draft\n');
+  const mergeHead = await f.git('rev-parse', 'MERGE_HEAD');
+  const other = await f.git('ls-files', '--unmerged', '--', 'other.txt');
+  const discard = paths => executeProjectGitAction(f.repository, { type: 'discard', paths, useCurrentConflictVersion: true });
+  await rejectsCode(() => discard([f.path, 'missing.txt']), 'ASTRAGIT_GIT_CONFLICT_DISCARD_INVALID');
+  assert.equal(await readFile(join(f.repository, f.path), 'utf8'), 'manual merge draft\n');
+  assert.equal((await discard([f.path])).outcome, 'completed');
+  assert.equal(await readFile(join(f.repository, f.path), 'utf8'), 'other base\n');
+  assert.equal(await f.git('rev-parse', `:${f.path}`), chosen);
+  assert.equal(await f.git('ls-files', '--unmerged', '--', 'other.txt'), other);
+  assert.equal(await f.git('rev-parse', 'MERGE_HEAD'), mergeHead);
+
+  assert.equal((await discard(['other.txt'])).outcome, 'completed');
+  assert.equal(await f.git('ls-files', '--stage', '--', 'other.txt'), '');
+  await assert.rejects(() => readFile(join(f.repository, 'other.txt')), { code: 'ENOENT' });
 });
 
 test('an externally changed unmerged stage or HEAD invalidates the editor snapshot', async t => {

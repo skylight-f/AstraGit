@@ -217,7 +217,7 @@ export type ProjectGitAction =
   | { type: 'skip_integration'; kind: 'rebase' | 'cherry_pick' | 'revert' | 'am'; expectedFingerprint: string; discardNestedRepositories?: boolean }
   | import('@astragit/git-core').RepositorySettingsAction
   | { type: 'amend_commit'; message: string; options?: GitCommitOptions; expectedHeadSha: string; expectedBranch: string; expectedIndexFingerprint: string }
-  | { type: 'discard'; paths: string[] }
+  | { type: 'discard'; paths: string[]; useCurrentConflictVersion?: boolean }
   | { type: 'delete_untracked'; paths: string[] }
   | { type: 'rename_branch'; branchName: string; newName: string }
   | { type: 'create_tag'; tagName: string; revision: string; message?: string; annotated?: boolean; expectedTargetSha?: string }
@@ -238,7 +238,7 @@ export type ProjectGitAction =
   | { type: 'import_patch'; patch: import('@astragit/git-core').GitPatchInput; expectedFingerprint: string }
   | { type: 'apply_line_changes'; input: import('@astragit/git-core').GitLineChange; largeFileReview?: GitLargeFileReview }
   | { type: 'apply_patch'; patch: string; reverse?: boolean; target?: 'index' | 'worktree' }
-  | { type: 'commit'; message: string; options?: GitCommitOptions; paths?: string[]; selectionMode?: 'worktree' | 'staged'; expectedFingerprint?: string; expectedHeadSha?: string; expectedBranch?: string }
+  | { type: 'commit'; message: string; options?: GitCommitOptions; paths?: string[]; selectionMode?: 'worktree' | 'staged'; expectedFingerprint?: string; expectedHeadSha?: string; expectedBranch?: string; requireMerge?: boolean }
   | { type: 'push'; remote?: string; sourceBranch?: string; targetBranch?: string; setUpstream?: boolean; forceWithLease?: boolean; pushTags?: boolean; pushAllTags?: boolean; expectedHeadSha?: string; expectedBranch?: string }
   | { type: 'pull'; remote?: string; targetBranch?: string; strategy: 'rebase' | 'merge'; commitMerge?: boolean; includeMergeLog?: boolean; noFastForward?: boolean }
   | { type: 'update'; strategy: 'merge' | 'rebase' | 'reset'; smart?: boolean }

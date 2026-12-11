@@ -29,6 +29,7 @@ import { reportApplicationError, VisibleApplicationError } from '../../../ui/App
 import { gitConflictMessage, gitFailureText, gitFailureTitle, gitOperationBusyState, gitPostActionRefreshError } from '../workbench/gitOperationFeedback.js';
 import './sourceGit.css';
 import { Select } from '../../../ui/FormControls.js';
+import { Button } from '../../../ui/Button.js';
 
 type StashEntry = ProjectGitRepositoryWorkbenchItem['snapshot']['stashes'][number];
 
@@ -148,6 +149,8 @@ export function ProjectSourceChanges(props: {
   const staleDraft = Boolean(draft?.scope && scope && draft.scope !== scope);
   const sourceLocked = busy || generating || reviewBusy || review !== null || operation !== null;
   const locked = sourceLocked || props.repositoryCommandBusy;
+  const merging = !summary && editor?.snapshot.integrationState === 'merge';
+  const canCommitMerge = merging && !editor.snapshot.conflictFiles.length && Boolean(selectedMessage.trim());
   const editorFeedback = staleDraft
     ? label('提交范围已变化，可重新生成。', 'Staged content changed. You can regenerate the message.')
     : commitMessages.generationFeedback[editorId];
@@ -324,6 +327,12 @@ export function ProjectSourceChanges(props: {
       return null;
     }
     finally { busyRef.current = false; setOperation(null); onBusyChange(false); }
+  }
+  async function commitMerge() {
+    if (!editor || !canCommitMerge || locked) return;
+    const message = selectedMessage.trim();
+    const outcome = await execute(editor, { type: 'commit', message, options: commitOptions, requireMerge: true, expectedHeadSha: editor.snapshot.headSha, expectedBranch: editor.snapshot.branch }, label('提交合并', 'Commit merge'));
+    if (outcome === 'completed') commitMessages.clearCommitted(editor.id, selectedMessage);
   }
   async function conflictSaved(repositoryId: string, path: string, result: { resolved: boolean; snapshot?: ProjectGitRepositorySnapshot }): Promise<void> {
     const projectId = project.id;
@@ -528,8 +537,12 @@ export function ProjectSourceChanges(props: {
               </CommitOptionToggle>
               <CommitOptionToggle checked={updateParents} onChange={() => update({ updateParents: !updateParents })}>{label('同时更新父仓库的子模块引用', 'Update parent submodule references')}</CommitOptionToggle>
             </GitCommitOptionsMenu>
-            {batchAction === 'commit-push' ? stopBatchButton : <button type="button" disabled={locked || !units.length} onClick={() => void prepare(true)}>{label('提交并推送…', 'Commit and push…')}</button>}
-            {batchAction === 'commit' ? stopBatchButton : <button type="button" className="source-git-primary" disabled={locked || !units.length} onClick={() => void prepare(false)}>{label('提交…', 'Commit…')}</button>}
+            {merging ? (
+              <Button variant="primary" size="compact" disabled={locked || !canCommitMerge} busy={operation?.action === 'commit'} onClick={() => void commitMerge()}>{label('提交合并', 'Commit merge')}</Button>
+            ) : <>
+              {batchAction === 'commit-push' ? stopBatchButton : <button type="button" disabled={locked || !units.length} onClick={() => void prepare(true)}>{label('提交并推送…', 'Commit and push…')}</button>}
+              {batchAction === 'commit' ? stopBatchButton : <button type="button" className="source-git-primary" disabled={locked || !units.length} onClick={() => void prepare(false)}>{label('提交…', 'Commit…')}</button>}
+            </>}
           </div>
           {hasFeedback ? <p className="source-git-feedback" role="status">{feedback || editorFeedback}</p> : null}
         </section>
@@ -568,7 +581,9 @@ export function ProjectSourceChanges(props: {
     <GitSidebarSeparator name="source-sidebar" label={label('调整项目更改列表宽度', 'Resize project changes sidebar')} />
     <section ref={detail} className={`source-git-detail${state.lastResults.length ? ' has-results' : ''}`}>
       <div className="source-git-diff" hidden={tab !== 'commit'}>
-        {focusedConflict && focusedId && focusedPath ? <GitConflictEditor client={client} projectId={project.id} repositoryId={focusedId} filePath={focusedPath} zh={zh} disabled={locked} onSaved={result => conflictSaved(focusedId, focusedPath, result)} /> : focusedPath && (diffTarget !== currentDiffTarget || (diffLoading && !diff)) ? <p className="source-git-empty">{label('正在读取实际提交差异…', 'Loading selected commit diff…')}</p> : diffError && diffTarget === currentDiffTarget ? <p className="source-git-error" role="alert"><VisibleApplicationError error={diffError} language={zh ? 'zh-CN' : 'en'} /></p> : focusedPath && diff && diffTarget === currentDiffTarget ? <SideBySideDiff diff={diff} zh={zh} title={`${focusedRepository?.name ?? ''} / ${focusedPath}`} fill /> : <div className="source-git-empty"><h3>{label('选择文件查看差异', 'Select a file to see its diff')}</h3><p>{label('左侧按仓库分组勾选，查看文件不会改变勾选范围。', 'Select files by repository. Previewing a file preserves your selection.')}</p></div>}
+        {focusedConflict && focusedRepository && focusedPath ? <GitConflictEditor client={client} projectId={project.id} repositoryId={focusedRepository.id} filePath={focusedPath} zh={zh} disabled={locked} revision={snapshot?.refreshedAt}
+          onStageGitlink={() => void props.onStageAction(focusedRepository, { type: 'stage', paths: [focusedPath] }, label('暂存当前检出的子模块提交', 'Stage checked-out submodule commit'))}
+          onSaved={result => conflictSaved(focusedRepository.id, focusedPath, result)} /> : focusedPath && (diffTarget !== currentDiffTarget || (diffLoading && !diff)) ? <p className="source-git-empty">{label('正在读取实际提交差异…', 'Loading selected commit diff…')}</p> : diffError && diffTarget === currentDiffTarget ? <p className="source-git-error" role="alert"><VisibleApplicationError error={diffError} language={zh ? 'zh-CN' : 'en'} /></p> : focusedPath && diff && diffTarget === currentDiffTarget ? <SideBySideDiff diff={diff} zh={zh} title={`${focusedRepository?.name ?? ''} / ${focusedPath}`} fill /> : <div className="source-git-empty"><h3>{label('选择文件查看差异', 'Select a file to see its diff')}</h3><p>{label('左侧按仓库分组勾选，查看文件不会改变勾选范围。', 'Select files by repository. Previewing a file preserves your selection.')}</p></div>}
       </div>
       {tab === 'stash' ? (
         <div className="source-git-diff">

@@ -99,11 +99,14 @@ export function LocalChangesSurface(props: {
   const scope = repository && repositoryDraftScope(repository.snapshot);
   const staleDraft = draft?.scope && scope !== draft.scope;
   const stagedCount = repository?.snapshot.fileStatuses.filter((file) => !conflicts.has(file.path) && file.indexStatus !== ' ' && file.indexStatus !== '?').length ?? 0;
+  const merging = repository?.snapshot.integrationState === 'merge';
+  const hasCommitContents = stagedCount > 0 || merging;
+  const commitLabel = merging ? (props.zh ? '提交合并' : 'Commit merge') : (props.zh ? '提交已暂存变更' : 'Commit staged changes');
   const commitHint = conflicts.size > 0
     ? (props.zh ? '请先解决冲突' : 'Resolve conflicts before committing')
-    : stagedCount === 0 ? (props.zh ? '请先暂存要提交的文件' : 'Stage files before committing') : null;
+    : !hasCommitContents ? (props.zh ? '请先暂存要提交的文件' : 'Stage files before committing') : null;
   const generating = props.generatingCommitFor === repository?.id;
-  const canCommit = Boolean(repository && !conflicts.size && stagedCount > 0 && message.trim() && !props.busy && !generating);
+  const canCommit = Boolean(repository && !conflicts.size && hasCommitContents && message.trim() && !props.busy && !generating);
   async function commitCurrentRepository(): Promise<void> {
     if (!repository || !canCommit || committingRef.current) return;
     committingRef.current = true;
@@ -114,7 +117,7 @@ export function LocalChangesSurface(props: {
       };
       if (pushAfterCommit && pushTarget) {
         await props.onCommitAndPush(repository, message.trim(), pushTarget, clearCommittedDraft, commitOptions);
-      } else if (await props.onExecute(repository, { type: 'commit', message: message.trim(), options: commitOptions }, props.zh ? '提交已暂存变更' : 'Commit staged changes') === 'completed') clearCommittedDraft();
+      } else if (await props.onExecute(repository, { type: 'commit', message: message.trim(), options: commitOptions, ...(merging ? { requireMerge: true } : {}) }, commitLabel) === 'completed') clearCommittedDraft();
     } finally {
       committingRef.current = false;
     }
@@ -267,6 +270,7 @@ export function LocalChangesSurface(props: {
         {repository && selectedConflict ? (
           <GitConflictEditor client={props.client} projectId={props.projectId} repositoryId={repository.id} filePath={props.selectedFilePath} zh={props.zh} disabled={props.busy !== null} revision={props.previewRevision}
             onExternalMerge={() => props.onExternalTool({ repository, input: { mode: 'merge', paths: [props.selectedFilePath] } })}
+            onStageGitlink={() => void props.onExecute(repository, { type: 'stage', paths: [props.selectedFilePath] }, props.zh ? '暂存当前检出的子模块提交' : 'Stage checked-out submodule commit')}
             onSaved={(result) => props.onConflictSaved(repository.id, props.selectedFilePath, result)} />
         ) : emptyVisibleChanges ? (
           <div className="project-git-change-diff-empty" role="status">
@@ -373,7 +377,7 @@ export function LocalChangesSurface(props: {
                   {props.zh ? '取消' : 'Cancel'}
                 </Button>
                 <Button size="compact" variant="primary" onClick={() => void commitCurrentRepository()} disabled={!canCommit} busy={props.busy?.action === 'commit' || props.busy?.action === 'push'}>
-                  {pushAfterCommit ? (props.zh ? '提交并推送' : 'Commit and push') : props.zh ? '提交已暂存变更' : 'Commit staged changes'}
+                  {pushAfterCommit ? (props.zh ? '提交并推送' : 'Commit and push') : commitLabel}
                 </Button>
               </div>
             </footer>
@@ -384,18 +388,18 @@ export function LocalChangesSurface(props: {
           <span title={repository?.name}>{repository?.name ?? (props.zh ? '提交' : 'Commit')}</span>
           <button
             type="button"
-            disabled={!repository || workspaceClean}
-            aria-label={workspaceClean ? (props.zh ? '当前仓库没有可提交的变更' : 'No changes to commit in this repository') : props.zh ? '展开提交说明编辑区' : 'Expand commit message editor'}
+            disabled={!repository || (workspaceClean && !merging)}
+            aria-label={workspaceClean && !merging ? (props.zh ? '当前仓库没有可提交的变更' : 'No changes to commit in this repository') : props.zh ? '展开提交说明编辑区' : 'Expand commit message editor'}
             onClick={() => {
               if (repository) setEditingRepository(repository.id);
             }}
           >
             {message.split(/\r?\n/u)[0] ||
-              (workspaceClean
+              (workspaceClean && !merging
                 ? props.zh
                   ? '工作区干净'
                   : 'Working tree clean'
-                : stagedCount > 0
+                : hasCommitContents
                   ? props.zh
                     ? '填写提交说明…'
                     : 'Enter a commit message…'
@@ -517,7 +521,7 @@ function ChangeTreeEntry(props: Parameters<typeof ChangeDirectoryTree>[0] & { no
         data-git-file-select
         style={{ marginLeft: `${props.depth * 13}px` }}
         title={`${props.node.path} · ${statusLabel}`}
-        aria-label={submodule ? props.node.path : `${statusLabel} ${props.node.path}`}
+        aria-label={submodule && !conflicted ? props.node.path : `${statusLabel} ${props.node.path}`}
         aria-pressed={selected}
         onClick={(event) => props.onSelectRows(event, props.node.path, props.stage, props.visiblePaths())}
         onKeyDown={(event) => {
@@ -527,7 +531,7 @@ function ChangeTreeEntry(props: Parameters<typeof ChangeDirectoryTree>[0] & { no
         }}
         onDoubleClick={(event) => { if (!conflicted && !event.shiftKey && !event.ctrlKey && !event.metaKey) props.onOpenDiff(props.repository, props.node.path, { stage: props.stage }); }}
       >
-        {submodule ? <Folder aria-hidden="true" /> : <GitFileStatusIcon category={category} zh={props.zh} />}
+        {submodule && !conflicted ? <Folder aria-hidden="true" /> : <GitFileStatusIcon category={category} zh={props.zh} />}
         <span className="project-git-change-file-label">
           <strong>{fileName}</strong>
           {directoryEnd >= 0 ? <small>{props.node.name.slice(0, directoryEnd)}</small> : null}

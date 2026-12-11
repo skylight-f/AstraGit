@@ -738,6 +738,8 @@ export function parseProjectGitAction(value: unknown): ProjectGitAction {
     case 'fetch':
       return { type: 'fetch', remote: stringValue('remote') };
     case 'discard':
+      if (value.useCurrentConflictVersion !== undefined && typeof value.useCurrentConflictVersion !== 'boolean') throw projectGitError('ASTRAGIT_ACTION_INVALID', '丢弃冲突更改参数无效。');
+      return { type: 'discard', paths: paths(), ...(value.useCurrentConflictVersion === true ? { useCurrentConflictVersion: true } : {}) };
     case 'delete_untracked':
       return { type: value.type, paths: paths() };
     case 'rename_branch':
@@ -770,12 +772,14 @@ export function parseProjectGitAction(value: unknown): ProjectGitAction {
       };
     case 'commit':
       if (value.selectionMode !== undefined && value.selectionMode !== 'staged' && value.selectionMode !== 'worktree') throw projectError('ASTRAGIT_INVALID_ACTION', '提交内容范围无效。');
+      if (value.requireMerge !== undefined && typeof value.requireMerge !== 'boolean') throw projectError('ASTRAGIT_INVALID_ACTION', '合并提交参数无效。');
       return {
         type: 'commit',
         message: stringValue('message') ?? '',
         ...(value.options === undefined ? {} : { options: parseGitCommitOptions(value.options) }),
         ...(value.paths === undefined ? {} : { paths: paths() }),
         selectionMode: value.selectionMode === 'staged' ? 'staged' : 'worktree',
+        ...(value.requireMerge === true ? { requireMerge: true } : {}),
         expectedFingerprint: stringValue('expectedFingerprint'),
         expectedHeadSha: typeof value.expectedHeadSha === 'string' ? value.expectedHeadSha : undefined,
         expectedBranch: stringValue('expectedBranch'),
