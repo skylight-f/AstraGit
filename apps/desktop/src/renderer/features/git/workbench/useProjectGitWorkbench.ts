@@ -186,7 +186,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
   const historyRequest = useRef(0);
   const repositories = useMemo(() => {
     const items = snapshot?.repositories ?? [];
-    return items.map((repository) => ({ ...repository, snapshot: { ...repository.snapshot, fileStatuses: visibleRepositoryFiles(repository, items) } }));
+    return items.map((repository) => ({ ...repository, snapshot: { ...repository.snapshot, fileStatuses: visibleRepositoryFiles(repository, items, snapshot?.failedRepositoryPaths) } }));
   }, [snapshot]);
   const workbenchRepository = repositories.find(repository => repository.id === selectedRepositoryId) ?? repositories[0] ?? null;
   const visibleWorkbenchSelection = { repositoryId: workbenchRepository?.id, path: selectedFilePath, tab: sourceVisible ? null : tab };

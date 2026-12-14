@@ -88,8 +88,9 @@ export function notifyProjectGitChanged(projectId: string): void {
 }
 
 /** 已识别的嵌套仓库由自己的分组管理，不把目录占位项作为父仓库的新文件。 */
-export function visibleRepositoryFiles(repository: ProjectGitRepositoryWorkbenchItem, repositories: ProjectGitRepositoryWorkbenchItem[]): GitFileStatusSummary[] {
+export function visibleRepositoryFiles(repository: ProjectGitRepositoryWorkbenchItem, repositories: ProjectGitRepositoryWorkbenchItem[], failedRepositoryPaths: string[] = []): GitFileStatusSummary[] {
   const nestedPaths = new Set(repositories.filter((item) => item.id !== repository.id).map((item) => item.relativePath));
+  for (const path of failedRepositoryPaths) nestedPaths.add(path);
   return repository.snapshot.fileStatuses.filter((file) => {
     if (file.indexStatus !== '?' || !file.path.endsWith('/')) return true;
     const path = [repository.relativePath === '.' ? '' : repository.relativePath, file.path.replace(/\/$/, '')].filter(Boolean).join('/');

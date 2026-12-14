@@ -106,6 +106,7 @@ export interface ProjectGitWorkbenchSnapshot {
   projectName: string;
   refreshedAt: string;
   repositories: ProjectGitRepositoryWorkbenchItem[];
+  failedRepositoryPaths?: string[];
 }
 
 export interface ProjectGitActionResponse {
@@ -237,18 +238,24 @@ export class ProjectGitWorkbenchService {
     const rootLocation = { localPath: project.localPath, name: basename(project.localPath), relativePath: '.' };
     const root = hasGitRepositoryMarker(project.localPath).then(found => found ? loadRepository(rootLocation) : null);
     const discovered = discoverGitRepositoryLocations(project.localPath).then(locations => mapWithConcurrency(locations, async location => {
-      if (location.relativePath === '.') {
-        const loaded = await root;
-        if (loaded) return loaded;
+      if (location.relativePath === '.') return { repository: await root ?? await loadRepository(location) };
+      try {
+        return { repository: await loadRepository(location) };
+      } catch (error) {
+        return { path: location.relativePath, error };
       }
-      return loadRepository(location);
     }));
-    const [repositories] = await Promise.all([discovered, root]);
+    const [results] = await Promise.all([discovered, root]);
+    const repositories = results.flatMap(result => result.repository ? [result.repository] : []);
+    const failures = results.filter(result => result.path !== undefined);
+    // 无根仓库的项目若全部读取失败，保留原始错误和重试入口。
+    if (!repositories.length && failures.length) throw failures[0]!.error;
     return {
       projectId: project.id,
       projectName: project.name,
       refreshedAt: new Date().toISOString(),
       repositories,
+      ...(failures.length ? { failedRepositoryPaths: failures.map(failure => failure.path) } : {}),
     };
   }
 
@@ -625,8 +632,8 @@ export class ProjectGitWorkbenchService {
     const project = this.requireProject(projectId);
     const normalizedRepositoryId = repositoryId.trim();
     if (!normalizedRepositoryId) throw projectError('ASTRAGIT_REPOSITORY_REQUIRED', '必须选择一个项目仓库。');
-    const repositories = await discoverGitRepositories(project.localPath, 6, signal);
-    const repository = repositories.find((candidate) => stableRepositoryId(project.id, candidate.relativePath) === normalizedRepositoryId);
+    const [repository] = await discoverGitRepositories(project.localPath, 6, signal,
+      candidate => stableRepositoryId(project.id, candidate.relativePath) === normalizedRepositoryId);
     if (!repository) throw projectError('ASTRAGIT_REPOSITORY_NOT_FOUND', '所选仓库已不属于当前项目，请刷新 Git 工作台。');
     return { id: normalizedRepositoryId, project, repository };
   }

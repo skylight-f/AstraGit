@@ -43,8 +43,8 @@ export function writeSourceGitState(projectId: string, state: SourceGitState) {
   sourceStates.set(projectId, state);
   try { localStorage.setItem(`astragit.source-git.v2:${projectId}`, JSON.stringify(state)); } catch { /* 存储不可用时仍保留进程内状态。 */ }
 }
-export function sourceRepositoryFiles(repository: ProjectGitRepositoryWorkbenchItem, repositories: ProjectGitRepositoryWorkbenchItem[], mode: GitCommitSelectionMode): GitFileStatusSummary[] {
-  const files = visibleRepositoryFiles(repository, repositories);
+export function sourceRepositoryFiles(repository: ProjectGitRepositoryWorkbenchItem, repositories: ProjectGitRepositoryWorkbenchItem[], mode: GitCommitSelectionMode, failedRepositoryPaths?: string[]): GitFileStatusSummary[] {
+  const files = visibleRepositoryFiles(repository, repositories, failedRepositoryPaths);
   if (mode !== 'staged') return files;
   const conflicts = new Set(repository.snapshot.conflictFiles);
   return files.filter(file => !conflicts.has(file.path) && fileStagingState(file) !== 'unstaged');

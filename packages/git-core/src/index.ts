@@ -374,10 +374,14 @@ export async function getGitRepositoryContext(cwd: string, signal?: AbortSignal)
  * 扫描跳过依赖、构建产物和 AstraGit 自己的 worktree 根，避免把缓存仓库误纳入项目。
  * 目录或仓库不可读时抛出错误，禁止把不完整扫描伪装成空清单；退出可中止遍历。
  */
-export async function discoverGitRepositories(containerPath: string, maxDepth = 6, signal?: AbortSignal): Promise<DiscoveredGitRepository[]> {
+export async function discoverGitRepositories(containerPath: string, maxDepth = 6, signal?: AbortSignal, include?: (location: GitRepositoryLocation) => boolean): Promise<DiscoveredGitRepository[]> {
   const execution = projectGitExecution.getStore();
   const combined = signal && execution?.signal ? AbortSignal.any([signal, execution.signal]) : signal ?? execution?.signal;
-  return projectGitExecution.run({ ...execution, signal: combined, env: { ...execution?.env, GIT_OPTIONAL_LOCKS: '0' } }, () => discoverGitRepositoriesInternal(containerPath, maxDepth, combined));
+  return projectGitExecution.run({ ...execution, signal: combined, env: { ...execution?.env, GIT_OPTIONAL_LOCKS: '0' } }, async () => {
+    const locations = await discoverGitRepositoryLocations(containerPath, maxDepth, combined);
+    // 定向操作只读取目标仓库的 Git 状态，同时保留项目范围和仓库根校验。
+    return readDiscoveredRepositories(include ? locations.filter(include) : locations, combined);
+  });
 }
 
 export async function hasGitRepositoryMarker(directoryPath: string): Promise<boolean> {
@@ -464,8 +468,7 @@ export async function discoverGitRepositoryLocations(containerPath: string, maxD
   }).sort((left, right) => left.relativePath.localeCompare(right.relativePath));
 }
 
-async function discoverGitRepositoriesInternal(containerPath: string, maxDepth: number, signal?: AbortSignal): Promise<DiscoveredGitRepository[]> {
-  const locations = await discoverGitRepositoryLocations(containerPath, maxDepth, signal);
+async function readDiscoveredRepositories(locations: GitRepositoryLocation[], signal?: AbortSignal): Promise<DiscoveredGitRepository[]> {
   return mapWithConcurrency(locations, 4, async (location) => {
     signal?.throwIfAborted();
     const [context, clean] = await Promise.all([getGitRepositoryContext(location.localPath), getGitWorktreeClean(location.localPath)]);

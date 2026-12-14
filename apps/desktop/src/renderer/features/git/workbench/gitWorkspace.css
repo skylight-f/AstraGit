@@ -358,6 +358,16 @@
 .macos-ai-app.zeus-shell .project-git-navigator > .git-pane-separator {
   background: var(--base-shell-bg);
 }
+.macos-ai-app.zeus-shell .project-git-navigator .git-repository-load-warning {
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+  color: var(--base-product-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+.macos-ai-app.zeus-shell .project-git-navigator .git-repository-load-warning strong {
+  color: var(--base-control-danger-text);
+}
 .macos-ai-app.zeus-shell .project-git-navigator .git-history-navigation-scroll {
   overflow: auto;
   overscroll-behavior: contain;

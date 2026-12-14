@@ -208,7 +208,7 @@ export function ProjectSourceChanges(props: {
   useEffect(() => {
     if (!active || !focusedId || !focusedPath) return;
     const repository = snapshot?.repositories.find(repo => repo.id === focusedId);
-    if (!repository || repository.snapshot.conflictFiles.includes(focusedPath) || !sourceRepositoryFiles(repository, snapshot!.repositories, 'worktree').some(file => file.path === focusedPath)) { setDiffTarget(currentDiffTarget); setDiff(null); setDiffError(''); setDiffLoading(false); return; }
+    if (!repository || repository.snapshot.conflictFiles.includes(focusedPath) || !sourceRepositoryFiles(repository, snapshot!.repositories, 'worktree', snapshot?.failedRepositoryPaths).some(file => file.path === focusedPath)) { setDiffTarget(currentDiffTarget); setDiff(null); setDiffError(''); setDiffLoading(false); return; }
     // Refresh the same file without unmounting its panes, scroll position or layout mode.
     const controller = new AbortController(); setDiffLoading(true); setDiffError('');
     void client.previewGitCommitSelection(project.id, [{ repositoryId: repository.id, relativePath: repository.relativePath, paths: [focusedPath] }], diffMode, controller.signal).then(value => { if (!controller.signal.aborted) { setDiffTarget(currentDiffTarget); setDiff(value.repositories[0]?.diff ?? null); } }).catch(reason => { if (!controller.signal.aborted) { setDiffTarget(currentDiffTarget); setDiff(null); setDiffError(gitFailureText(reason)); } }).finally(() => { if (!controller.signal.aborted) setDiffLoading(false); });
@@ -349,7 +349,7 @@ export function ProjectSourceChanges(props: {
         if (currentProjectId.current !== projectId || current.focus?.repositoryId !== repositoryId || current.focus.path !== path) return current;
         const repository = snapshotRef.current?.repositories.find(repository => repository.id === repositoryId);
         if (!repository) return current;
-        const ordinary = sourceRepositoryFiles({ ...repository, snapshot: saved }, snapshotRef.current?.repositories ?? [], 'worktree');
+        const ordinary = sourceRepositoryFiles({ ...repository, snapshot: saved }, snapshotRef.current?.repositories ?? [], 'worktree', snapshotRef.current?.failedRepositoryPaths);
         return { ...current, focus: { repositoryId, path: saved.conflictFiles[0] ?? ordinary.find(file => file.path === path)?.path ?? ordinary[0]?.path ?? '' } };
       });
     };
@@ -420,7 +420,7 @@ export function ProjectSourceChanges(props: {
   const filteredQuery = state.search.trim().toLocaleLowerCase();
   const changesByRepository = repositories.map(repository => ({
     repository,
-    files: sourceRepositoryFiles(repository, repositories, state.stagedOnly ? 'staged' : 'worktree'),
+    files: sourceRepositoryFiles(repository, repositories, state.stagedOnly ? 'staged' : 'worktree', snapshot?.failedRepositoryPaths),
   }));
   const changeCount = changesByRepository.reduce((total, { files }) => total + files.length, 0);
   const visibleRepositories = changesByRepository.map(({ repository, files }) => ({

@@ -196,6 +196,7 @@ export interface ProjectGitWorkbenchSnapshot {
   projectName: string;
   refreshedAt: string;
   repositories: ProjectGitRepositoryWorkbenchItem[];
+  failedRepositoryPaths?: string[];
 }
 
 export type GitCommitSelectionMode = 'worktree' | 'staged';

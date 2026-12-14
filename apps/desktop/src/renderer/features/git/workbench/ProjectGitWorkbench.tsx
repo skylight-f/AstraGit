@@ -445,6 +445,13 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
                   <RepositoryNavigationTree {...navigationProps} repositories={standaloneRepositories} />
                 </details>
               ) : null}
+              {snapshot?.failedRepositoryPaths?.map(path => (
+                <div className="git-repository-load-warning" key={path}>
+                  <strong>{zh ? '子仓库读取失败' : 'Could not load nested repository'}</strong>
+                  <div dir="auto">{path}</div>
+                  {zh ? '请检查该仓库的 Git 状态后刷新。' : 'Check its Git status, then refresh.'}
+                </div>
+              ))}
               {selectedRepository ? (
                 <div className="project-git-submodule-group">
                   <details open>

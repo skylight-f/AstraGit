@@ -22,8 +22,8 @@ export async function resolveCommitRepository(project: { id: string; localPath: 
     if (repositoryId !== expectedId || (await realpath((await git(localPath, ['rev-parse', '--show-toplevel'])).trim())) !== localPath) throw new Error('当前仓库标识或路径已变化，请刷新工作台。');
     return { localPath, name: basename(localPath) };
   }
-  const repositories = await discoverGitRepositories(project.localPath);
-  const repository = repositories.find((item) => `project_git_repository_${createHash('sha256').update(`${project.id}\0${item.relativePath}`).digest('hex').slice(0, 24)}` === repositoryId);
+  const [repository] = await discoverGitRepositories(project.localPath, 6, undefined,
+    item => `project_git_repository_${createHash('sha256').update(`${project.id}\0${item.relativePath}`).digest('hex').slice(0, 24)}` === repositoryId);
   if (!repository) throw new Error('当前仓库已不可用。');
   return repository;
 }
