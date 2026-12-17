@@ -1153,7 +1153,9 @@ async function historySearchRead<T>(read: () => Promise<T>): Promise<T> {
     throw error;
   }
 }
-export function getProjectGitHistorySearchScope(cwd: string, ref?: string, signal?: AbortSignal) { return historySearchRead(() => captureHistorySearchScope(cwd, ref, fileHistoryRuntime(signal))); }
+export function getProjectGitHistorySearchScope(cwd: string, ref?: string, signal?: AbortSignal, scope?: GitHistorySearchQuery['scope']) {
+  return historySearchRead(() => captureHistorySearchScope(cwd, ref, fileHistoryRuntime(signal), scope));
+}
 export function queryProjectGitHistoryScope(cwd: string, scope: GitHistorySearchScope, query: GitHistorySearchQuery, offset: number, signal?: AbortSignal) { return historySearchRead(() => searchHistoryScope(cwd, scope, query, offset, fileHistoryRuntime(signal))); }
 export function getProjectGitTrackedFiles(cwd: string, query: GitTrackedFileQuery = {}, signal?: AbortSignal) { return readTrackedFiles(cwd, query, fileHistoryRuntime(signal)); }
 export function getProjectGitFileHistory(cwd: string, query: GitFileHistoryQuery, signal?: AbortSignal) { return readFileHistory(cwd, query, fileHistoryRuntime(signal)); }

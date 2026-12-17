@@ -461,7 +461,7 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
     const controller = new AbortController(); const disconnected = () => { if (!reply.raw.writableEnded) controller.abort(); }; reply.raw.on('close', disconnected);
     try {
       const q = request.query;
-      return await workbench.searchHistory(request.params.projectId, request.params.repositoryId, { ref: q.ref, search: q.search, field: q.field as import('@astragit/git-core').GitHistorySearchField | undefined, order: q.order as 'topo' | 'date' | undefined, cursor: q.cursor, limit: q.limit === undefined ? undefined : Number(q.limit) }, controller.signal);
+      return await workbench.searchHistory(request.params.projectId, request.params.repositoryId, { scope: q.scope as 'all' | 'local' | undefined, ref: q.ref, search: q.search, field: q.field as import('@astragit/git-core').GitHistorySearchField | undefined, order: q.order as 'topo' | 'date' | undefined, cursor: q.cursor, limit: q.limit === undefined ? undefined : Number(q.limit) }, controller.signal);
     } catch (error) { return sendNativeQueryRouteError(reply, error); }
     finally { reply.raw.off('close', disconnected); }
   });

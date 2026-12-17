@@ -282,7 +282,7 @@ export class ProjectGitWorkbenchService {
       let entry = existing ? this.historyScopes.get(existing) : undefined;
       if (existing && (!entry || entry.identity !== identity)) throw projectGitError('ASTRAGIT_GIT_HISTORY_QUERY_EXPIRED', '历史查询已过期或范围变化，请重新载入。');
       if (!entry) {
-        entry = { scope: await getProjectGitHistorySearchScope(resolved.repository.localPath, settings.ref, combined), identity, lastRead: Date.now() };
+        entry = { scope: await getProjectGitHistorySearchScope(resolved.repository.localPath, settings.ref, combined, settings.scope), identity, lastRead: Date.now() };
         this.historyScopes.set(id, entry);
         while (this.historyScopes.size > 64) this.historyScopes.delete(this.historyScopes.keys().next().value!);
       } else { this.historyScopes.delete(id); this.historyScopes.set(id, entry); }

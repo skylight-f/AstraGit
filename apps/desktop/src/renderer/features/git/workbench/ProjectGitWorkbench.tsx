@@ -60,7 +60,7 @@ import { GitOperationConsole, operationActionLabels } from './GitOperationConsol
 import { GitOperationProgress, GitOperationStopButton } from '../components/GitOperationProgress.js';
 import { GitOperationsMenu } from './GitOperationsMenu.js';
 import type { GitContextTarget, ProjectGitWorkbenchProps } from './gitWorkbenchTypes.js';
-import { useProjectGitWorkbench } from './useProjectGitWorkbench.js';
+import { localHistoryScope, useProjectGitWorkbench } from './useProjectGitWorkbench.js';
 import { ProjectGitInitialChanges } from './ProjectGitInitialChanges.js';
 
 export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
@@ -126,7 +126,7 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
     value: `refs/${namespace}/${ref}`,
     label: `${label} · ${ref}`,
   }))) : [];
-  const missingHistoryRef = historyRef && historyRef !== 'HEAD' && !historyReferences.some(ref => ref.value === historyRef);
+  const missingHistoryRef = historyRef && historyRef !== localHistoryScope && historyRef !== 'HEAD' && !historyReferences.some(ref => ref.value === historyRef);
 
   let workbenchState: ReactNode = null;
   if (!snapshot || needsSshSignIn) {
@@ -604,13 +604,15 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
                 ariaLabel={zh ? '历史分支范围' : 'History branch scope'}
                 searchPlaceholder={zh ? '搜索分支或标签…' : 'Search branches or tags…'}
                 value={historyRef}
+                triggerLabel={!historyRef ? (zh ? '全部分支' : 'All branches') : historyRef === localHistoryScope ? (zh ? '仅本地分支' : 'Local only') : undefined}
                 onChange={value => {
                   setHistoryRef(value);
                   setSelectedCommit(null);
                   setSelectedFilePath('');
                 }}
                 options={[
-                  { value: '', label: zh ? '全部分支' : 'All branches' },
+                  { value: '', label: zh ? '全部分支（含远程）' : 'All branches (incl. remotes)' },
+                  { value: localHistoryScope, label: zh ? '仅本地分支' : 'Local branches only' },
                   { value: 'HEAD', label: zh ? '当前分支' : 'Current branch' },
                   ...(missingHistoryRef ? [{ value: historyRef, label: historyRef.replace(/^refs\/(?:heads|remotes|tags)\//u, '') }] : []),
                   ...historyReferences,

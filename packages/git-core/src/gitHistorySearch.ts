@@ -3,7 +3,7 @@ import { GitHistoryReader, gitHistoryFieldConsumer } from './gitFileHistory.js';
 import type { GitRecentCommit } from './index.js';
 
 export type GitHistorySearchField = 'all' | 'message' | 'author' | 'hash';
-export interface GitHistorySearchQuery { ref?: string; search?: string; field?: GitHistorySearchField; order?: 'topo' | 'date'; cursor?: string; limit?: number }
+export interface GitHistorySearchQuery { scope?: 'all' | 'local'; ref?: string; search?: string; field?: GitHistorySearchField; order?: 'topo' | 'date'; cursor?: string; limit?: number }
 export interface GitHistorySearchCommit extends GitRecentCommit { searchMatch?: { field: Exclude<GitHistorySearchField, 'all'>; excerpt: string } }
 export interface GitHistorySearchPage { commits: GitHistorySearchCommit[]; hasMore: boolean; nextCursor: string | null; scopeId: string }
 export interface GitHistorySearchScope { root: string; revisions: string[]; replacements: string }
@@ -12,15 +12,17 @@ const sha = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const fail = (code: string, message: string) => Object.assign(new Error(message), { code: `ASTRAGIT_GIT_HISTORY_QUERY_${code}`, operationStage: 'read' });
 export function validateHistorySearch(query: GitHistorySearchQuery) {
   if (!query || typeof query !== 'object' || Array.isArray(query) || (query.ref !== undefined && (typeof query.ref !== 'string' || !query.ref || query.ref.length > 4096 || query.ref.includes('\0'))) || (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 4096 || query.search.includes('\0'))) || (query.field !== undefined && !['all', 'message', 'author', 'hash'].includes(query.field)) || (query.order !== undefined && !['topo', 'date'].includes(query.order)) || (query.cursor !== undefined && (typeof query.cursor !== 'string' || !/^[0-9a-f-]{36}:\d{1,10}$/u.test(query.cursor))) || (query.limit !== undefined && (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 200))) throw fail('INVALID', '历史搜索范围或参数无效，请重新选择。');
-  return { ref: query.ref, search: query.search?.trim().toLocaleLowerCase() ?? '', field: query.field ?? 'all', order: query.order ?? 'topo', limit: query.limit ?? 200 };
+  if (query.scope !== undefined && (query.ref !== undefined || !['all', 'local'].includes(query.scope))) throw fail('INVALID', '历史分支范围无效，请重新选择。');
+  return { scope: query.scope ?? 'all', ref: query.ref, search: query.search?.trim().toLocaleLowerCase() ?? '', field: query.field ?? 'all', order: query.order ?? 'topo', limit: query.limit ?? 200 };
 }
 
-export async function captureHistorySearchScope(cwd: string, ref: string | undefined, runtime: Runtime): Promise<GitHistorySearchScope> {
+export async function captureHistorySearchScope(cwd: string, ref: string | undefined, runtime: Runtime, scope: GitHistorySearchQuery['scope'] = 'all'): Promise<GitHistorySearchScope> {
   const reader = new GitHistoryReader(cwd, runtime); await reader.initialize();
   const replacements = await reader.text(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/replace']);
   if (ref !== undefined) { const revision = await reader.revision(ref); return { root: await realpath(cwd), revisions: revision ? [revision] : [], replacements }; }
   // Do not include refs/stash, notes or replacement refs in ordinary repository history.
-  const rows = await reader.text(['for-each-ref', '--format=%(refname) %(objecttype) %(objectname) %(*objecttype) %(*objectname)', 'refs/heads', 'refs/remotes', 'refs/tags']);
+  const namespaces = scope === 'local' ? ['refs/heads'] : ['refs/heads', 'refs/remotes', 'refs/tags'];
+  const rows = await reader.text(['for-each-ref', '--format=%(refname) %(objecttype) %(objectname) %(*objecttype) %(*objectname)', ...namespaces]);
   const revisions = new Set<string>();
   for (const line of rows.split('\n').filter(Boolean)) {
     const [name, type, object, peeledType, peeledObject] = line.split(' ');
@@ -31,7 +33,10 @@ export async function captureHistorySearchScope(cwd: string, ref: string | undef
       catch (error) { if ((error as { code?: string }).code !== 'ASTRAGIT_GIT_FILE_HISTORY_REVISION_INVALID') throw error; }
     }
   }
-  const head = await reader.revision(); if (head) revisions.add(head);
+  if (scope === 'all') {
+    const head = await reader.revision();
+    if (head) revisions.add(head);
+  }
   return { root: await realpath(cwd), revisions: [...revisions].sort(), replacements };
 }
 

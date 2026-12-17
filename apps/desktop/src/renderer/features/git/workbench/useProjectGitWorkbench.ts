@@ -41,6 +41,8 @@ import type { BranchKind, BusyState, ChangeStage, ExecutionOutcome, GitContextEv
 const projectGitViewPreferences = new Map<string, { repositoryId: string; searchQuery: string }>();
 const historyOrderPreferenceKey = 'astragit.git.history-order.v1';
 
+export const localHistoryScope = 'local-branches';
+
 export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSignIn: () => void, onGitRemoteSignIn: (target: GitRemoteSignInTarget) => void) {
   const zh = props.language === 'zh-CN';
   const sourceView = props.sourceView;
@@ -201,6 +203,8 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
   const sourceLocked = sourceVisible && sourceTarget.locked;
   const autoFetchRepositoryId = props.autoFetchEnabled && selectedRepository?.snapshot.remotes.length
     ? selectedRepository.id : undefined;
+  const viewingAllBranches = !sourceVisible && tab === 'log' && !historyRef;
+  const scheduleAutoFetch = useRef<(() => void) | undefined>(undefined);
   const autoFetchBlocked = useRef(false);
   autoFetchBlocked.current = sourceLocked || busy !== null;
   useEffect(() => {
@@ -221,16 +225,21 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
         }).catch(() => { /* Manual fetch provides interactive error feedback. */ });
       }, 250);
     };
+    scheduleAutoFetch.current = schedule;
     schedule();
     window.addEventListener('focus', schedule);
     document.addEventListener('visibilitychange', schedule);
     return () => {
       active = false;
+      scheduleAutoFetch.current = undefined;
       clearTimeout(timer);
       window.removeEventListener('focus', schedule);
       document.removeEventListener('visibilitychange', schedule);
     };
   }, [props.client, props.project.id, autoFetchRepositoryId]);
+  useEffect(() => {
+    if (viewingAllBranches) scheduleAutoFetch.current?.();
+  }, [viewingAllBranches]);
   const activeOperationRepository = busy ? repositories.find((repository) => repository.id === busy.repositoryId) : selectedRepository;
   const stashRepository = repositories.find((repository) => repository.id === stashRepositoryId) ?? null;
   const remoteCheckoutRepository = repositories.find((repository) => repository.id === remoteCheckoutTarget?.repositoryId) ?? null;
@@ -265,7 +274,8 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
     historyAbort.current?.abort(); const controller = new AbortController(); historyAbort.current = controller;
     historyInFlight.current = request; setHistoryLoading(true); setHistoryError('');
     try {
-      const page = await props.client.searchProjectGitHistory(props.project.id, workbenchRepository.id, { ref: historyRef || undefined, search: historySearch, field: historyField, order: historyOrder, cursor: previous?.nextCursor ?? undefined }, controller.signal);
+      const range = historyRef === localHistoryScope ? { scope: 'local' as const } : { ref: historyRef || undefined };
+      const page = await props.client.searchProjectGitHistory(props.project.id, workbenchRepository.id, { ...range, search: historySearch, field: historyField, order: historyOrder, cursor: previous?.nextCursor ?? undefined }, controller.signal);
       if (request !== historyRequest.current || controller.signal.aborted) return;
       const commits = [...(previous?.commits ?? []), ...page.commits];
       setHistoryPage({ key: historyKey, commits, hasMore: page.hasMore, nextCursor: page.nextCursor });
@@ -558,6 +568,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
         setSelectedFilePath(response.snapshot.fileStatuses.find(file => file.indexStatus !== ' ' && file.indexStatus !== '?')?.path ?? '');
         setSelectedFileStage('staged');
       }
+      if (action.type === 'fetch' || action.type === 'pull') setHistoryReload(value => value + 1);
       notifyProjectGitChanged(props.project.id);
       if (sourceVisible) sourceCommands.current?.refresh();
       if (response.result.outcome === 'completed' && (action.type === 'checkout' || action.type === 'checkout_revision' || action.type === 'create_branch') && response.result.savedStash) setCheckoutNotice({ repositoryId: repository.id, branch: response.snapshot.branch, savedStash: response.result.savedStash });
