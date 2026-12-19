@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url';
 const root = resolve(import.meta.dirname, '..');
 const repository = 'skylight-f/AstraGit';
 const versionPaths = ['package.json', 'apps/desktop/package.json', ...['shared', 'git-core', 'git-server', 'ai-runtime', 'storage'].map(name => `packages/${name}/package.json`)];
-const releasePaths = [...versionPaths, 'pnpm-lock.yaml'];
+const pluginPaths = ['apps/plugin/package.json', 'apps/plugin/.codex-plugin/plugin.json'];
+const releasePaths = [...versionPaths, ...pluginPaths, 'pnpm-lock.yaml'];
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const compare = (a, b) => { const left = a.split('.').map(Number); const right = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (left[i] !== right[i]) return left[i] - right[i]; return 0; };
 export function selectAutomaticVersion(current, tags) {
@@ -90,6 +91,12 @@ macOS 也可运行 \`brew install --cask skylight-f/tap/astragit\` 安装，或�
 DMG 通道的自动重启安装要求当前应用及新版使用同一 Developer ID 团队，且新版通过 Apple 公证。条件不足时，可校验下载并手动安装。
 `, { flag: 'wx' });
   }
+  // 插件独立递增补丁号。重跑已有候选时在上方直接返回，不重复升级。
+  const plugins = pluginPaths.map(path => JSON.parse(readFileSync(resolve(root, path), 'utf8')));
+  const current = plugins[0].version;
+  if (!/^0\.1\.\d+$/u.test(current) || current !== plugins[1].version) throw new Error('插件清单版本必须一致且属于 0.1 系列。');
+  const next = selectAutomaticVersion(current, [`v${current}`]);
+  pluginPaths.forEach((path, index) => writeFileSync(resolve(root, path), JSON.stringify({ ...plugins[index], version: next }, null, 2) + '\n'));
   for (const path of versionPaths) { const file = resolve(root, path); const data = JSON.parse(readFileSync(file, 'utf8')); writeFileSync(file, JSON.stringify({ ...data, version }, null, 2) + '\n'); }
   // 注入式工作区的包版本也写入锁文件，版本递增后继续支持 frozen install。
   execFileSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts', '--no-frozen-lockfile'], { cwd: root, stdio: 'inherit' });

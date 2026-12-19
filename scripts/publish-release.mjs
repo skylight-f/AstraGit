@@ -54,7 +54,11 @@ if (!release) {
 }
 // 三个安装包和清单都上传并验证后才公开。
 const assets = [...manifest.artifacts, manifest.windowsArtifact].map(artifact => join(output, artifact.fileName));
-assets.push(manifestPath, caskPath);
+const bundle = join(output, 'workbench-plugin.json');
+const plugin = JSON.parse(await readFile(bundle, 'utf8'));
+const expected = JSON.parse(await readFile(join(root, 'apps/plugin/package.json'), 'utf8'));
+if (plugin.sourceCommit !== sourceCommit || plugin.manifest.version !== expected.version || plugin.manifest.name !== 'astra-git') throw new Error('工作台与独立版来源不一致。');
+assets.push(manifestPath, caskPath, bundle, join(output, `workbench-host-${version}-host.1.tgz`));
 gh('release', 'upload', tag, '--repo', repository, '--clobber', ...assets);
 const publishedAssets = JSON.parse(gh('api', `repos/${repository}/releases/${release.id}/assets`));
 for (const path of assets) { const fileName = path.split('/').at(-1); const asset = publishedAssets.find(asset => asset.name === fileName); const bytes = await readFile(path); if (!asset || asset.size !== bytes.length || asset.digest !== `sha256:${createHash('sha256').update(bytes).digest('hex')}`) throw new Error('Release 资产未完整上传或摘要不匹配。'); }

@@ -215,8 +215,34 @@ jobs:
             release/AstraGit-*.${{ matrix.extension }}
             release/artifact-${{ matrix.artifact }}.json
           if-no-files-found: error
+  workbench:
+    needs: candidate
+    if: needs.candidate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.candidate.outputs.commit }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.31.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:plugin
+      - run: python3 scripts/package-workbench.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-workbench
+          path: release/workbench-*
+          if-no-files-found: error
   publish:
-    needs: [candidate, build]
+    needs: [candidate, build, workbench]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
