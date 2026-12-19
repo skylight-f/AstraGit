@@ -20,7 +20,7 @@ function Workbench({ read, zh }: Client) {
     read('git.status', {}).then(items => {
       if (!current) return;
       setRepositories(items);
-      select(id => items.some(item => item.id === id) ? id : items[0]?.id ?? '');
+      select(id => items.some(item => item.id === id) ? id : items.find(item => item.selected)?.id ?? items[0]?.id ?? '');
     }).catch(reason => { if (current) setError(reason.message); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
@@ -54,12 +54,18 @@ function History({ read, zh, repositoryId }: Client & { repositoryId: string }) 
       if (!current) return;
       setCommits(before => [...before.slice(0, offset), ...page.commits]);
       setMore(page.hasMore && page.commits.length > 0);
-      if (!offset) select(page.commits[0]?.hash ?? '');
+      if (!offset) {
+        // 仅恢复当前仓库返回的提交，分支变化后回到最新记录。
+        select(page.commits.find(item => item.hash === page.selectedHash)?.hash ?? page.commits[0]?.hash ?? '');
+      }
     }).catch(reason => { if (current) setError(reason.message); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [read, repositoryId, offset]);
 
+  useEffect(() => {
+    if (hash) scroll.current?.querySelector('.commit[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [hash]);
   return <div className="history">
     <header>{zh ? '提交历史' : 'Commit history'}<small>{zh ? '只读' : 'Read only'}</small></header>
     <GitHistoryTable scrollRef={scroll} zh={zh} pinned={null}>
@@ -87,7 +93,7 @@ function Inspector({ read, zh, repositoryId, hash }: Client & { repositoryId: st
     read('git.commitDetail', { repositoryId, hash }).then(value => {
       if (!current) return;
       setDetail(value);
-      select(value.files[0]?.path ?? '');
+      select(value.files.find(file => file.path === value.selectedPath)?.path ?? value.files[0]?.path ?? '');
     }).catch(reason => { if (current) setError(reason.message); });
     return () => { current = false; };
   }, [read, repositoryId, hash]);

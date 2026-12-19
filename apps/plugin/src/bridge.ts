@@ -2,6 +2,7 @@ export interface Repository {
   id: string;
   name: string;
   branch: string;
+  selected?: boolean;
 }
 
 export interface Commit {
@@ -14,6 +15,7 @@ export interface Commit {
 }
 
 export interface Detail {
+  selectedPath?: string;
   files: { path: string; additions: number; deletions: number }[];
 }
 
@@ -24,7 +26,7 @@ export interface Patch {
 
 interface Queries {
   'git.status': [object, Repository[]];
-  'git.history': [{ repositoryId: string; offset: number }, { commits: Commit[]; hasMore: boolean }];
+  'git.history': [{ repositoryId: string; offset: number }, { commits: Commit[]; hasMore: boolean; selectedHash?: string }];
   'git.commitDetail': [{ repositoryId: string; hash: string }, Detail];
   'git.diff': [{ repositoryId: string; hash: string; path: string }, Patch];
 }
