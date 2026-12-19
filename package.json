@@ -5,8 +5,8 @@
   "type": "module",
   "description": "AstraGit 独立应用：Git 工作台 + AI 提交说明，不含会话",
   "scripts": {
-    "build:plugin": "pnpm --filter @astragit/plugin build",
-    "dev:plugin": "pnpm --filter @astragit/plugin dev",
+    "build:plugin": "pnpm --filter @astragit/shared build && pnpm --filter @astragit/plugin build",
+    "dev:plugin": "pnpm --filter @astragit/shared build && pnpm --filter @astragit/plugin dev",
     "dev": "pnpm --filter @astragit/desktop dev",
     "icons:generate": "node scripts/generate-icons.mjs",
     "check:icons": "node scripts/check-icons.mjs",

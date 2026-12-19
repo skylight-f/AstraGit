@@ -97,6 +97,9 @@ importers:
 
   apps/plugin:
     devDependencies:
+      '@astragit/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@types/react':
         specifier: ^19.2.17
         version: 19.3.0
