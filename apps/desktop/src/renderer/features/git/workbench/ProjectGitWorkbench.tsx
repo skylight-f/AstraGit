@@ -295,7 +295,7 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
           <GitOperationProgress
             repositoryName={activeOperationRepository?.name}
             action={busy.action === 'push' ? (zh ? '正在推送' : 'Pushing') : `${operationActionLabels[busy.action][zh ? 0 : 1]}…`}
-            detail={busy.pushDestination}
+            detail={busy.detail}
           />
           <GitOperationStopButton zh={zh} size="compact" onStop={() => stopOperation(busy.repositoryId)} onStopError={reportWorkbenchError} />
         </aside>

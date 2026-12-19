@@ -2,10 +2,12 @@ import { describeUserFacingError, redactUserFacingErrorDetails, userFacingErrorC
 import type { ProjectGitAction, ProjectGitActionResponse, ProjectGitRepositorySnapshot } from '../../../api/apiClient.js';
 import type { BusyState } from './gitWorkbenchTypes.js';
 
-export function gitOperationBusyState(repositoryId: string, action: ProjectGitAction): NonNullable<BusyState> {
+export function gitOperationBusyState(repositoryId: string, action: ProjectGitAction, zh: boolean): NonNullable<BusyState> {
   const targetBranch = action.type === 'push' ? action.targetBranch?.trim() : undefined;
   const pushDestination = action.type === 'push' && action.remote && targetBranch ? `${action.remote}/${targetBranch}` : undefined;
-  return { repositoryId, action: action.type, pushDestination };
+  const paths = action.type === 'stage' || action.type === 'unstage' || action.type === 'stage_ignored' ? action.paths : [];
+  const pathsDetail = paths.length === 1 ? paths[0] : paths.length > 1 ? (zh ? `${paths.length} 个文件` : `${paths.length} files`) : undefined;
+  return { repositoryId, action: action.type, detail: pushDestination ?? pathsDetail };
 }
 
 export function gitIntegrationLabel(kind: ProjectGitRepositorySnapshot['integrationState'], zh: boolean): string {

@@ -299,7 +299,7 @@ export function ProjectSourceChanges(props: {
   const stopBatchButton = <GitOperationStopButton zh={zh} size="compact" onStop={stopBatch} onStopError={reason => setError(gitFailureText(reason))} />;
   async function execute(repository: ProjectGitRepositoryWorkbenchItem, action: ProjectGitAction, name: string): Promise<ExecutionOutcome> {
     if (busyRef.current || locked) return null;
-    busyRef.current = true; setOperation(gitOperationBusyState(repository.id, action)); onBusyChange(true); setError(''); setFeedback('');
+    busyRef.current = true; setOperation(gitOperationBusyState(repository.id, action, zh)); onBusyChange(true); setError(''); setFeedback('');
     delete operationErrors.current[repository.id];
     refreshVersion.current += 1; projectGitWorkbenchCacheEntry(client, project.id).request = null;
     try {

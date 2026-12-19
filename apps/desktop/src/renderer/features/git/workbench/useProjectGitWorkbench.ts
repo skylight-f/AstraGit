@@ -510,7 +510,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
     actionBusyRef.current = true;
     requestVersionRef.current += 1;
     projectGitWorkbenchCacheEntry(props.client, props.project.id).request = null;
-    setBusy(gitOperationBusyState(repository.id, action));
+    setBusy(gitOperationBusyState(repository.id, action, zh));
     setError(null);
     setCheckoutNotice(null);
     const previousOperationErrors = { ...operationErrorsByRepositoryRef.current };
@@ -544,7 +544,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
         ? await commitThenPush({ snapshot: repository.snapshot, message: action.message, options: action.options, target: commitPush.target,
           execute: next => props.client.executeProjectGitAction(projectId, repository.id, next),
           onCommitted: committed => { committedHead = committed.result.headSha; commitPush.onCommitted(); },
-          onPushing: next => { failureAction = next; setBusy(gitOperationBusyState(repository.id, next)); },
+          onPushing: next => { failureAction = next; setBusy(gitOperationBusyState(repository.id, next, zh)); },
         })
         : await props.client.executeProjectGitAction(projectId, repository.id, preparedAction);
       // A read started while Git was writing can still contain the previous index.
