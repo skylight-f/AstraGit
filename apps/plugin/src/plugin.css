@@ -1,0 +1,92 @@
+@import '../../desktop/src/renderer/styles/base.css';
+
+.git-plugin {
+  --base-panel: light-dark(white, #20232a);
+  --base-divider: color-mix(in srgb, currentColor 14%, transparent);
+  display: grid;
+  grid-template-columns: clamp(152px, 18%, 260px) minmax(480px, 1fr);
+  gap: 8px;
+  padding: 8px;
+  box-sizing: border-box;
+  height: 100vh;
+  min-height: 340px;
+  background: light-dark(#f5f6f8, #17191e);
+  color: var(--base-text-primary);
+  font: 13px/20px system-ui, sans-serif;
+
+  & :is(aside, section, main) {
+    overflow: auto;
+    min-width: 0;
+    min-height: 0;
+    border: 1px solid var(--base-divider);
+    border-radius: 8px;
+    background: var(--base-panel);
+    scrollbar-gutter: stable;
+  }
+  & header, & button, & .git-history-pinned {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px;
+  }
+  & header, & .git-history-pinned {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    min-height: 24px;
+    background: var(--base-panel);
+    font-weight: 600;
+    border-bottom: 1px solid var(--base-divider);
+  }
+  & .git-history-pinned { display: block; padding: 0; }
+  & button {
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    cursor: pointer;
+  }
+  & button:hover { background: var(--base-brand-hover); }
+  & button[aria-pressed='true'] { background: var(--base-brand-selection); color: var(--base-brand-text); }
+  & :focus-visible { outline: 2px solid var(--base-brand-primary); outline-offset: -2px; }
+  & header button { width: auto; color: var(--base-brand-text); padding: 0 4px; }
+  & :is(span, b, small, time, code) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  & small { font-size: 12px; color: var(--base-text-secondary); flex-shrink: 0; max-width: 50%; }
+  & p { padding: 0 12px; }
+  & [role='alert'] { color: var(--base-status-danger-text); }
+  & .history {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(172px, 26%, 360px);
+    grid-template-rows: minmax(120px, 44%) auto minmax(112px, 1fr);
+    gap: 4px 8px;
+  }
+  & .history > header { grid-area: 2 / 1; border-radius: 8px 8px 0 0; }
+  & .preview { grid-area: 1 / 1 / 2 / -1; }
+  & .files { grid-area: 2 / 2 / 4 / 3; }
+  & main { grid-area: 3 / 1; container-type: inline-size; }
+  & :is(.project-git-list-header, .commit) {
+    display: grid;
+    grid-template-columns: var(--base-git-history-wide-tracks);
+    padding: 0;
+    gap: 0;
+    border: none;
+    min-height: 28px;
+  }
+  & .git-history-column { position: relative; display: flex; }
+  & .git-history-column-divider { position: absolute; right: 0; width: 6px; height: 100%; border-right: 1px solid var(--base-divider); cursor: col-resize; }
+  & .commit > *, & .git-history-column > span:first-child { padding: 0 6px; }
+  & .commit > span:first-child { color: var(--base-brand-text); }
+  & pre { margin: 0; width: max-content; min-width: 100%; font: 12px/20px ui-monospace, monospace; }
+  & pre i { display: inline-block; width: 44px; text-align: right; padding-right: 8px; color: var(--base-text-secondary); font-style: normal; }
+  & .addition { background: var(--base-status-success-bg); }
+  & .deletion { background: var(--base-status-danger-bg); }
+  & .metadata { background: var(--base-brand-hover); color: var(--base-text-secondary); }
+  @container (max-width: 540px) {
+    & :is(.project-git-list-header, .commit) { grid-template-columns: var(--base-git-history-compact-tracks); }
+    & :is(.project-git-list-header, .commit) > :nth-child(n+4), & .git-history-column:nth-child(3) .git-history-column-divider { display: none; }
+  }
+}

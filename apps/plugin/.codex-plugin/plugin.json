@@ -1,0 +1,11 @@
+{
+  "name": "astra-git",
+  "version": "0.1.0",
+  "interface": { "displayName": "Astra Git" },
+  "workbench": {
+    "apiVersion": 1,
+    "entry": "dist/index.html",
+    "surface": "project.git",
+    "capabilities": ["git.read"]
+  }
+}

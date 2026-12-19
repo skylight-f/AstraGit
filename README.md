@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 六个本地包：`desktop`、`git-server`、`git-core`、`ai-runtime`、`shared`、`storage`，统一使用 `@astragit/*`。
+- 七个本地包：`desktop`、`plugin`、`git-server`、`git-core`、`ai-runtime`、`shared`、`storage`，统一使用 `@astragit/*`。
 - 不需要 Zeus 工作树、构建产物或已安装应用；`zeus/` 本地链接已移除。
 - Electron 经带随机令牌的本机 HTTP API 访问服务，Git 操作和 AI 文本生成已接通。
 - 顶部 **仓库管理 / 项目提交** 切换；项目提交汇总当前项目内的多个仓库，支持勾选范围、AI 填写和逐仓库提交。
@@ -63,6 +63,15 @@ macOS 首次启动会在 `.tmp/development-runtime` 准备独立的 **AstraGit D
 按变更风险运行 `pnpm lint`、`pnpm typecheck`、`pnpm test`。`typecheck` 和 `test` 会先构建本地服务依赖，干净目录无需预先准备声明文件。正式构建用于打包、签名、安装或明确要求的正式验收。
 
 每次代码修改交付前执行 `pnpm check:lockfile`，直接检查全部包清单与锁文件的一致性。依赖、构建资源、更新或发布链路变更须执行完整 `pnpm verify:publish`，并在干净临时目录运行 `pnpm install --frozen-lockfile`。本地检查与 CI 均保留 frozen-lockfile 约束；废弃的依赖必须同步从锁文件移除。
+
+## Astra 只读插件开发预览
+
+`apps/plugin` 提供独立的只读日志入口，复用桌面版历史表格和时间格式。它只通过宿主提供的专用端口读取项目仓库、历史、提交详情和选中文件差异，不启动独立应用或 Git 服务。
+
+1. 在本仓库根目录运行 `pnpm build:plugin`，或通过 `pnpm dev:plugin` 持续构建。
+2. 在支持该开发入口的 Astra 工作区运行 `ASTRA_DEV_GIT_PLUGIN=/本机绝对路径/AstraGit/apps/plugin pnpm dev`。该路径应包含 `.codex-plugin/plugin.json` 和 `dist/`。只选择自己信任的本地构建。
+3. 从项目会话打开 Git，选择「只读插件预览（开发）」。修改插件后等待构建完成，返回内置工作台再重新打开预览。
+4. 不设置环境变量启动 Astra 即可停用开发入口。此构建没有签名，也不会登记到正式市场。
 
 ## macOS 应用构建
 
