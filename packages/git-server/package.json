@@ -1,6 +1,6 @@
 {
   "name": "@astragit/git-server",
-  "version": "0.1.51",
+  "version": "0.1.52",
   "type": "module",
   "files": [
     "dist"
