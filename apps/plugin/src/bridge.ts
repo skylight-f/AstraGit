@@ -1,56 +1,68 @@
-export interface Repository {
-  id: string;
-  name: string;
-  branch: string;
-  selected?: boolean;
-}
-
-export interface Commit {
-  hash: string;
-  shortHash: string;
-  subject: string;
-  author: string;
-  authoredAt: string;
-  refs: string[];
-}
-
-export interface Detail {
-  selectedPath?: string;
-  files: { path: string; additions: number; deletions: number }[];
-}
-
-export interface Patch {
-  lines: { type: string; text: string; old: number | null; next: number | null }[];
-  truncated: boolean;
-}
-
-interface Queries {
-  'git.status': [object, Repository[]];
-  'git.history': [{ repositoryId: string; offset: number }, { commits: Commit[]; hasMore: boolean; selectedHash?: string }];
-  'git.commitDetail': [{ repositoryId: string; hash: string }, Detail];
-  'git.diff': [{ repositoryId: string; hash: string; path: string }, Patch];
-}
-
-/** 每次挂载只接受宿主发放的专属端口。项目身份由宿主确定。 */
-export function connect(port: MessagePort, zh: boolean) {
+/** 沙箱只有专属端口，不接收令牌或服务地址。 */
+export function connect(port: MessagePort) {
   let sequence = 0;
-  const pending = new Map<number, (message: { result?: unknown; error?: string }) => void>();
+  const pending = new Map<number, (message: { result?: unknown; error?: string; chunk?: Uint8Array }) => void>();
   port.onmessage = ({ data }) => pending.get(data.id)?.(data);
   window.addEventListener('pagehide', () => {
-    port.close();
     for (const finish of pending.values()) finish({ error: 'closed' });
+    port.close();
   }, { once: true });
-  return function read<K extends keyof Queries>(method: K, params: Queries[K][0]): Promise<Queries[K][1]> {
+  function request<T>(method: string, value?: unknown, signal?: AbortSignal | null, stream?: ReadableStreamDefaultController<Uint8Array>, start?: () => void): Promise<T> {
     const id = ++sequence;
     return new Promise((resolve, reject) => {
-      const timer = window.setTimeout(() => pending.get(id)?.({ error: 'timeout' }), 30000);
-      pending.set(id, ({ result, error }) => {
+      signal?.throwIfAborted();
+      const abort = () => {
+        port.postMessage({ type: 'abort', id });
         pending.delete(id);
-        window.clearTimeout(timer);
-        if (error) reject(new Error(zh ? '读取失败，请刷新后重试。' : 'Could not load Git data. Refresh to retry.'));
-        else resolve(result as Queries[K][1]);
+        stream?.error(signal?.reason);
+        reject(signal?.reason);
+      };
+      signal?.addEventListener('abort', abort, { once: true });
+      pending.set(id, ({ result, error, chunk }) => {
+        if (chunk) { start?.(); stream?.enqueue(chunk); return; }
+        pending.delete(id);
+        signal?.removeEventListener('abort', abort);
+        if (error) { stream?.error(new Error(error)); reject(new Error(error)); }
+        else { stream?.close(); resolve(result as T); }
       });
-      port.postMessage({ id, method, ...params });
+      port.postMessage({ id, method, value });
     });
+  }
+  async function requestViaHost(path: string, init: RequestInit) {
+    const headers = new Headers(init.headers);
+    const value = { path, verb: init.method ?? 'GET', body: init.body, key: headers.get('idempotency-key') };
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
+    return new Promise<Response>((resolve, reject) => {
+      let started = false;
+      const start = () => {
+        if (!started) { started = true; resolve(new Response(body)); }
+      };
+      void request<{ status: number; data?: Uint8Array }>('git', value, init.signal, controller, start)
+        .then(reply => {
+          if (!started) resolve(new Response(reply.data?.length ? new Uint8Array(reply.data) : null, { status: reply.status }));
+        }).catch(reject);
+    });
+  }
+  return { request, requestViaHost };
+}
+
+/** 不透明来源没有浏览器存储。仅同步当前插件自己的偏好与草稿。 */
+export function installPreferences(port: MessagePort, preferences: Record<string, string>) {
+  const values = new Map(Object.entries(preferences));
+  const storage: Storage = {
+    get length() { return values.size; },
+    key: index => Array.from(values.keys())[index] ?? null,
+    getItem: key => values.get(key) ?? null,
+    setItem(key, value) {
+      values.set(key, String(value));
+      port.postMessage({ type: 'preference', key, value: String(value) });
+    },
+    removeItem(key) {
+      values.delete(key);
+      port.postMessage({ type: 'preference', key, value: null });
+    },
+    clear() { for (const key of values.keys()) storage.removeItem(key); },
   };
+  Object.defineProperty(window, 'localStorage', { value: storage });
 }

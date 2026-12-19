@@ -39,6 +39,7 @@ import '../styles/theme.css';
 import './app.css';
 
 export interface AppProps {
+  embedded?: boolean;
   client: DashboardClient;
   language: 'zh-CN' | 'en-US';
   customTitlebar?: boolean;
@@ -197,7 +198,7 @@ export function App(props: AppProps) {
     workspaceInitialized.current = true;
     void (async () => {
       const list = await refresh();
-      const restored = resolveProjectWorkspaceTabs(list);
+      const restored = props.embedded && list[0] ? { projectIds: [list[0].id], activeProjectId: list[0].id } : resolveProjectWorkspaceTabs(list);
       if (!restored.activeProjectId) {
         setShowList(true);
         setActiveProject(null);
@@ -440,7 +441,7 @@ export function App(props: AppProps) {
     setSettingsOpen(false);
   }
 
-  const canManageProjects = !updateDisabled && !openingLocalProject;
+  const canManageProjects = !props.embedded && !updateDisabled && !openingLocalProject;
   const activeSlotId = slots.find(slot => slot.projectId === activeProject?.id)?.id;
   const canCloseProject = canManageProjects && Boolean(activeSlotId) && slots.length > 1 && inWorkbench && !settingsOpen;
   const canRunGitMenu = inWorkbench && !settingsOpen && !sourceBatchBusy && !repositorySetup.busy;
@@ -534,7 +535,7 @@ export function App(props: AppProps) {
           <button type="button" aria-label={zh ? '分支视图' : 'Branch view'} title={zh ? '分支' : 'Branch'} aria-current={!settingsOpen && inWorkbench && !commitView ? 'page' : undefined} disabled={viewSwitchDisabled} onClick={() => showProjectTab(navigation.branchTab === 'stash' ? 'log' : navigation.branchTab)}>
             <GitBranch size={20} aria-hidden="true" />
           </button>
-          <ReleaseUpdateButton zh={zh} update={applicationUpdates} open={updateDialogOpen} onInspect={inspectUpdate} />
+          {!props.embedded && <ReleaseUpdateButton zh={zh} update={applicationUpdates} open={updateDialogOpen} onInspect={inspectUpdate} />}
           <button type="button" className="gitapp-rail-settings" aria-label={zh ? '设置' : 'Settings'} title={zh ? '设置' : 'Settings'} aria-current={settingsOpen ? 'page' : undefined} onClick={() => { if (settingsOpen) setSettingsOpen(false); else openSettings(); }}>
             <GearSix size={20} aria-hidden="true" />
           </button>
@@ -544,7 +545,7 @@ export function App(props: AppProps) {
       {inWorkbench && activeProject ? (
         <div className="gitapp-shell gitapp-shell--workbench macos-ai-app zeus-shell theme-light">
           <div className="gitapp-workbench-header">
-            <header className="gitapp-tabbar" aria-label={zh ? '项目页签' : 'Project tabs'}>
+            {!props.embedded && <header className="gitapp-tabbar" aria-label={zh ? '项目页签' : 'Project tabs'}>
               <nav ref={tabList} className="gitapp-tabbar-slots" aria-label={zh ? '已打开的项目' : 'Open projects'}>
                 {slotProjects.map(({ slot, project }, position) => {
                   const active = project.id === activeProject.id;
@@ -646,7 +647,7 @@ export function App(props: AppProps) {
                 <Plus size={16} weight="regular" aria-hidden="true" />
               </button>
               {repositorySetup.busy ? <Button variant="secondary" size="compact" onClick={() => { setProjectAddMode(repositorySetupKind); setProjectAddMenuOpen(false); setShowList(true); }}>{zh ? '仓库创建中…' : 'Repository setup…'}</Button> : null}
-            </header>
+            </header>}
             <div className="gitapp-workbench-commands" ref={setGitCommandHost} />
           </div>
 

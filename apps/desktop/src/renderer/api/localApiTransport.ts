@@ -6,6 +6,7 @@ export interface LocalApiTransport {
 }
 
 export interface LocalApiConnection {
+  requestViaHost?: (path: string, init: RequestInit) => Promise<Response>;
   baseUrl: string;
   apiToken: string;
 }
@@ -85,7 +86,7 @@ export function createLocalApiTransport(options: { getConnection(): LocalApiConn
     headers.set('content-type', 'application/json');
     const timeoutMs = streamOptions?.timeoutMs ?? 120_000;
     const signal = timeoutMs === 0 ? init.signal : init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
-    const response = await fetch(`${connection.baseUrl}${path}`, { ...init, headers, signal });
+    const response = await (connection.requestViaHost?.(path, { ...init, headers, signal }) ?? fetch(`${connection.baseUrl}${path}`, { ...init, headers, signal }));
     if (!response.ok) throw await responseError(response, path);
     if (!response.body) throw new Error('生成响应为空。');
     const reader = response.body.getReader();
@@ -130,7 +131,7 @@ async function requestOnce<T>(connection: LocalApiConnection, path: string, init
     const externalTool = (init?.method ?? 'GET').toUpperCase() === 'POST' && /^\/api\/projects\/[^/]+\/git\/workbench\/repositories\/[^/]+\/external-tool$/u.test(path);
     const timeoutMs = reading ? localApiReadTimeoutMs : externalTool ? 4 * 60 * 60_000 : rebase ? 30 * 60_000 : localApiMutationTimeoutMs;
     const result = await runWithReadTimeout({ ...init, headers }, path, timeoutMs, async (timedInit) => {
-      const response = await fetch(`${connection.baseUrl}${path}`, timedInit);
+      const response = await (connection.requestViaHost?.(path, timedInit) ?? fetch(`${connection.baseUrl}${path}`, timedInit));
       status = response.status;
       if (!response.ok) throw await responseError(response, path);
       if (response.status === 204 || response.headers.get('content-length') === '0') return undefined as T;

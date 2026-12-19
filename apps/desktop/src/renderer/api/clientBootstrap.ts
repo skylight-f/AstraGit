@@ -5,8 +5,8 @@ import { jsonRequest } from './localApiTransport.js';
 
 const sshWorkspacePath = (id: string) => `/api/projects/${encodeURIComponent(id)}/ssh-git`;
 
-export function createDashboardClientLike(options: { baseUrl: string; apiToken: string }): DashboardClient {
-  const connection: LocalApiConnection = { baseUrl: options.baseUrl, apiToken: options.apiToken };
+export function createDashboardClientLike(options: LocalApiConnection): DashboardClient {
+  const connection = options;
   const transport = createLocalApiTransport({ getConnection: () => connection });
   const git: GitApiClient = createGitApiClient(transport);
   return {
