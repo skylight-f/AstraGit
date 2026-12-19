@@ -1,12 +1,25 @@
 {
   "name": "astra-git",
-  "version": "0.1.4",
-  "interface": { "displayName": "Astra Git" },
+  "version": "0.1.5",
+  "interface": {
+    "displayName": "Astra Git"
+  },
   "workbench": {
     "apiVersion": 2,
     "entry": "dist/index.html",
     "surface": "project.git",
-    "navigation": { "title": "Git", "icon": "git-branch" },
-    "capabilities": ["git.read", "git.write", "git.remote", "git.message", "git.review", "git.tools", "editor.open"]
+    "navigation": {
+      "title": "Git",
+      "icon": "git-branch"
+    },
+    "capabilities": [
+      "git.read",
+      "git.write",
+      "git.remote",
+      "git.message",
+      "git.review",
+      "git.tools",
+      "editor.open"
+    ]
   }
 }
