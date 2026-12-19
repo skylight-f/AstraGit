@@ -13,7 +13,7 @@
     "setup:desktop": "pnpm --filter @astragit/desktop exec install-electron",
     "check:lockfile": "pnpm install --lockfile-only --frozen-lockfile --offline",
     "check:isolation": "node scripts/check-isolation.mjs",
-    "test": "pnpm --filter \"@astragit/git-server...\" -r build && node --import tsx --test tests/*.test.mjs",
+    "test": "pnpm --filter \"@astragit/git-server...\" -r build && node --import tsx --test --test-concurrency=4 tests/*.test.mjs",
     "lint": "eslint .",
     "typecheck": "pnpm --filter \"@astragit/git-server...\" -r build && pnpm --filter \"@astragit/*\" -r --if-present typecheck",
     "build": "pnpm --filter \"@astragit/*\" -r --if-present build",
