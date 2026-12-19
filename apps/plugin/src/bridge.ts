@@ -38,9 +38,15 @@ export function connect(port: MessagePort) {
       const start = () => {
         if (!started) { started = true; resolve(new Response(body)); }
       };
-      void request<{ status: number; data?: Uint8Array }>('git', value, init.signal, controller, start)
+      void request<{ status: number; data?: Uint8Array; retryAfter?: string }>('git', value, init.signal, controller, start)
         .then(reply => {
-          if (!started) resolve(new Response(reply.data?.length ? new Uint8Array(reply.data) : null, { status: reply.status }));
+          if (!started) resolve(new Response(reply.data?.length ? new Uint8Array(reply.data) : null, {
+            status: reply.status,
+            headers: {
+              ...(reply.retryAfter ? { 'retry-after': reply.retryAfter } : {}),
+              ...(!reply.data?.length ? { 'content-length': '0' } : {}),
+            },
+          }));
         }).catch(reject);
     });
   }

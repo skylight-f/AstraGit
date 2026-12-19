@@ -264,7 +264,12 @@ export function ModelSettings({ client, language, onChanged }: { client: Dashboa
                 if (!/^https?:\/\//iu.test(next.authUrl)) throw new Error(zh ? '登录地址无效。' : 'Invalid login URL.');
                 setLogin(next);
               })}>{zh ? '登录 Codex' : 'Sign in to Codex'}</Button> : null}
-              {login ? <a href={login.authUrl} target="_blank" rel="noopener noreferrer">{zh ? '在浏览器中打开登录页面 ↗' : 'Open sign in page ↗'}</a> : null}
+              {login ? <a href={login.authUrl} onClick={event => {
+                const open = window.astraGit?.openGitLink;
+                if (!open) return;
+                event.preventDefault();
+                void open(login.authUrl).catch(() => setMessage(zh ? '无法打开登录页，请检查宿主版本。' : 'Cannot open sign-in page. Check the host version.'));
+              }} target="_blank" rel="noopener noreferrer">{zh ? '在浏览器中打开登录页面 ↗' : 'Open sign in page ↗'}</a> : null}
             </section>
             <section className="gitapp-model-list" aria-labelledby="gitapp-codex-model-list-heading">
               <header>

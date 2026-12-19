@@ -7,6 +7,7 @@ declare global {
       getBootstrap?: () => Promise<RendererBootstrap | null>;
       chooseDirectory?: () => Promise<string | null>;
       setReviewWindowWidth?: (width: number) => Promise<number>;
+      openGitLink?: (url: string) => Promise<void>;
       choosePatchFile?: () => Promise<{ ok: true; canceled: true } | { ok: true; canceled: false; name: string; data: string; byteLength: number } | { ok: false; error: import('@astragit/shared').UserFacingErrorCause }>;
       savePatchFile?: (request: { data: string; sha256: string; suggestedName: string }) => Promise<{ ok: true; canceled: true } | { ok: true; canceled: false; name: string } | { ok: false; error: import('@astragit/shared').UserFacingErrorCause }>;
       saveSourceArchive?: (request: { id: string; projectId: string; repositoryId: string; input: import('./features/git/api/gitContracts.js').GitArchiveInput }) => Promise<{ ok: true; canceled: true } | ({ ok: true; canceled: false; name: string } & import('./features/git/api/gitContracts.js').GitArchiveResult) | { ok: false; error: import('@astragit/shared').UserFacingErrorCause }>;

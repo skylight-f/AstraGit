@@ -14,6 +14,16 @@ function initialize(event: MessageEvent) {
   const { request, requestViaHost } = connect(port);
   installPreferences(port, event.data.preferences);
   window.astraGit = {
+    onDesktopMenuCommand: listener => {
+      const shortcut = (key: KeyboardEvent) => {
+        if (!(key.metaKey || key.ctrlKey) || key.altKey || key.shiftKey || key.key !== ',' || key.defaultPrevented) return;
+        key.preventDefault();
+        listener('settings');
+      };
+      window.addEventListener('keydown', shortcut);
+      return () => window.removeEventListener('keydown', shortcut);
+    },
+    openGitLink: url => request('link.open', url),
     choosePatchFile: () => request('patch.read'),
     savePatchFile: value => request('patch.save', value),
     saveSourceArchive: value => request('archive.save', value),

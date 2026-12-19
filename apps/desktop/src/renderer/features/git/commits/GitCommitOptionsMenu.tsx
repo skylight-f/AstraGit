@@ -37,6 +37,7 @@ export function GitCommitOptionsMenu(props: {
   children?: ReactNode;
   className?: string;
 }) {
+  const [linkFailed, setLinkFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -51,6 +52,7 @@ export function GitCommitOptionsMenu(props: {
   useEffect(() => { if (props.disabled) setOpen(false); }, [props.disabled]);
 
   return <div className={props.className}>
+    {linkFailed && <small role="alert">{text('无法打开链接，请检查宿主版本。', 'Cannot open link. Check the host version.')}</small>}
     <Button ref={trigger} size="compact" variant="secondary" disabled={props.disabled} aria-haspopup="menu"
       aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(value => !value)}>
       {label}{count ? ` · ${count}` : ''}<CaretDownIcon size={12} aria-hidden="true" />
@@ -70,7 +72,10 @@ export function GitCommitOptionsMenu(props: {
       ))}
       <button type="button" role="menuitem" disabled={!requestUrl} title={requestUrl ? undefined : text('需要已推送到 GitHub 或 GitLab 的分支', 'Requires a branch published to GitHub or GitLab')} onClick={() => {
         setOpen(false);
-        if (requestUrl) window.open(requestUrl, '_blank', 'noopener');
+        if (!requestUrl) return;
+        setLinkFailed(false);
+        if (window.astraGit?.openGitLink) void window.astraGit.openGitLink(requestUrl).catch(() => setLinkFailed(true));
+        else window.open(requestUrl, '_blank', 'noopener');
       }}>{text('创建拉取请求…', 'Create pull request…')}</button>
       {props.children ? <><hr role="separator" />{props.children}</> : null}
     </MenuSurface> : null}</MotionPresence>, host) : null}
