@@ -40,6 +40,7 @@ import './app.css';
 
 export interface AppProps {
   embedded?: boolean;
+  onHostSettings?: () => void;
   client: DashboardClient;
   language: 'zh-CN' | 'en-US';
   customTitlebar?: boolean;
@@ -75,7 +76,7 @@ function projectTabDropTarget(nav: HTMLElement, layout: ProjectTabDragLayout, x:
 export function App(props: AppProps) {
   const [languagePreference, setLanguagePreference] = useState(readLanguagePreference);
   const [autoFetchEnabled, setAutoFetchEnabled] = useState(readAutoFetchPreference);
-  const language = resolveApplicationLanguage(languagePreference, props.language);
+  const language = props.embedded ? props.language : resolveApplicationLanguage(languagePreference, props.language);
   const zh = language === 'zh-CN';
   useEffect(() => { document.documentElement.lang = language; }, [language]);
   const changeAutoFetch = (enabled: boolean) => {
@@ -113,6 +114,7 @@ export function App(props: AppProps) {
   const finishSearchNavigation = useCallback((requestId: number) => setSearchNavigation(current => current?.requestId === requestId ? null : current), []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const openSettings = (section: SettingsSection = 'general') => {
+    if (props.embedded) return props.onHostSettings?.();
     setSettingsSection(section);
     setSettingsOpen(true);
   };
@@ -501,10 +503,12 @@ export function App(props: AppProps) {
     return () => observer.disconnect();
   }, [language, canManageProjects, canCloseProject, canRunGitMenu, canReview, gitCommandHost, updateDisabled, viewSwitchDisabled]);
 
+  const reviewAction = <button ref={reviewButton} type="button" disabled={!canReview} aria-label={zh ? '代码评审' : 'Code review'} title={zh ? '代码评审' : 'Code review'} aria-expanded={reviewVisible} aria-controls="gitapp-code-review" onClick={() => { setReviewVisited(true); setReviewOpen(value => !value); }}><ShieldCheck size={20} />{!props.embedded && <span>{zh ? '评审' : 'Review'}</span>}</button>;
+
   return (
     <>
       <div className={`gitapp-frame${props.customTitlebar ? ' has-native-traffic-lights' : ''}${openDesktopMenu ? ' has-windows-titlebar' : ''}`} style={{ '--base-review-window-growth': `${reviewVisible ? reviewWindowGrowth : 0}px` } as CSSProperties}>
-        <header className="gitapp-titlebar" aria-label={zh ? '标题栏' : 'Title bar'}>
+        {!props.embedded && <header className="gitapp-titlebar" aria-label={zh ? '标题栏' : 'Title bar'}>
           <div className="gitapp-titlebar-leading">
             <strong className="gitapp-titlebar-brand">
               AstraGit
@@ -525,8 +529,8 @@ export function App(props: AppProps) {
             </nav>}
           </div>
           <WorkspaceSearch projects={sortedProjects} activeProjectId={activeProjectId} zh={zh} mac={props.customTitlebar === true} disabled={sourceBatchBusy || repositorySetup.busy} onOpenProject={projectId => navigateSearch({ kind: 'project', projectId })} />
-          <div className="gitapp-titlebar-actions"><button ref={reviewButton} type="button" disabled={!canReview} aria-label={zh ? '代码评审' : 'Code review'} title={zh ? '代码评审' : 'Code review'} aria-expanded={reviewVisible} aria-controls="gitapp-code-review" onClick={() => { setReviewVisited(true); setReviewOpen(value => !value); }}><ShieldCheck size={20} /><span>{zh ? '评审' : 'Review'}</span></button></div>
-        </header>
+          <div className="gitapp-titlebar-actions">{reviewAction}</div>
+        </header>}
       <div className="gitapp-layout">
         <nav className="gitapp-activity-rail" aria-label={zh ? '应用操作栏' : 'Application actions'}>
           <button type="button" aria-label={zh ? '项目提交视图' : 'Project commits view'} title={zh ? '提交' : 'Commit'} aria-current={!settingsOpen && inWorkbench && commitView ? 'page' : undefined} disabled={viewSwitchDisabled} onClick={() => showProjectTab(navigation.commitTab)}>
@@ -536,9 +540,9 @@ export function App(props: AppProps) {
             <GitBranch size={20} aria-hidden="true" />
           </button>
           {!props.embedded && <ReleaseUpdateButton zh={zh} update={applicationUpdates} open={updateDialogOpen} onInspect={inspectUpdate} />}
-          <button type="button" className="gitapp-rail-settings" aria-label={zh ? '设置' : 'Settings'} title={zh ? '设置' : 'Settings'} aria-current={settingsOpen ? 'page' : undefined} onClick={() => { if (settingsOpen) setSettingsOpen(false); else openSettings(); }}>
+          {props.embedded ? reviewAction : <button type="button" className="gitapp-rail-settings" aria-label={zh ? '设置' : 'Settings'} title={zh ? '设置' : 'Settings'} aria-current={settingsOpen ? 'page' : undefined} onClick={() => { if (settingsOpen) setSettingsOpen(false); else openSettings(); }}>
             <GearSix size={20} aria-hidden="true" />
-          </button>
+          </button>}
         </nav>
       <div ref={contentLayout} className={`gitapp-content-layout${reviewVisible ? ' has-review' : ''}`}>
       <div className="gitapp-workspace-pane" hidden={settingsOpen}>
@@ -737,7 +741,7 @@ export function App(props: AppProps) {
       </div>
       {reviewVisible ? <GitPaneSeparator name="review-main" label={zh ? '调整代码评审宽度' : 'Resize code review'} initial={reviewSplit.initial} min={reviewBounds.min} max={reviewBounds.max} /> : null}
       {reviewVisited && activeProject ? <CodeReviewPanel key={activeProject.id} client={props.client} project={activeProject} zh={zh} active={reviewVisible} modelSettingsRevision={modelSettingsRevision} onSettings={() => openSettings('models')} onClose={() => { setReviewOpen(false); reviewButton.current?.focus(); }} onNavigate={navigateSearch} /> : null}
-      {settingsOpen ? <Settings client={props.client} language={language} languagePreference={languagePreference} onLanguageChange={changeLanguage} autoFetchEnabled={autoFetchEnabled} onAutoFetchChange={changeAutoFetch} onModelsChanged={modelSettingsChanged} section={settingsSection} onSectionChange={setSettingsSection} update={applicationUpdates} updateDisabled={updateDisabled} onInspectUpdate={inspectUpdate} /> : null}
+      {!props.embedded && settingsOpen ? <Settings client={props.client} language={language} languagePreference={languagePreference} onLanguageChange={changeLanguage} autoFetchEnabled={autoFetchEnabled} onAutoFetchChange={changeAutoFetch} onModelsChanged={modelSettingsChanged} section={settingsSection} onSectionChange={setSettingsSection} update={applicationUpdates} updateDisabled={updateDisabled} onInspectUpdate={inspectUpdate} /> : null}
       </div>
       </div>
       </div>

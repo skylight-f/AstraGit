@@ -21,7 +21,7 @@ import { createManualModel, createModelConnectionService } from './modelConnecti
 import { createApplicationSecretStore, type SecretStore } from './securityCore.js';
 import { ProjectStore, projectError, type GitAppProject, type LocalGitAppProject } from './projectStore.js';
 import { ProjectGitWorkbenchService, gitFailureDiagnostics, stableRepositoryId, type ProjectGitActionResponse, type ProjectGitWorkbenchSnapshot } from './projectGitWorkbenchService.js';
-import { generateGitCommitMessage, type GitCommitMessageInput } from './gitCommitMessageGeneration.js';
+import { buildGitCommitPrompt, generateGitCommitMessage, type GitCommitMessageInput } from './gitCommitMessageGeneration.js';
 import { createCommitCodexPool } from './gitCommitCodexGeneration.js';
 import { readGitCommitContext, readCommitFingerprint } from './gitCommitContext.js';
 import { sendNativeQueryRouteError } from './nativeQueryRouteError.js';
@@ -45,6 +45,10 @@ export interface StartGitServerOptions {
   fetch?: typeof fetch;
   /** Allows isolated hosts and tests to supply their own application credential store. */
   secretStore?: SecretStore;
+  hostModels?: {
+    list(): Promise<unknown>;
+    generate(task: import('./gitModelTextGeneration.js').GitModelTextTask, signal: AbortSignal, events: import('./gitModelTextGeneration.js').GitModelTextEvents): Promise<{ message: string; model: string }>;
+  };
   codexHome?: string;
   codexExternalAgentHome?: string;
   codexNativeEnabled?: boolean;
@@ -68,19 +72,18 @@ export interface RunningGitServer {
 
 export async function startGitServer(options: StartGitServerOptions): Promise<RunningGitServer> {
   const dataDirectory = options.dataDirectory;
-  const secretStore = options.secretStore ?? await createApplicationSecretStore(dataDirectory);
+  const hostModels = options.hostModels;
   const projects = new ProjectStore(dataDirectory, options.sshProject);
   const repositorySetup = new RepositorySetupService(dataDirectory, projects);
   const db = await createAstraGitDatabase(join(dataDirectory, 'git-app.db'), options.sshProject ? 'ssh' : 'desktop');
-  const commitUsage = new CommitUsageStore(db);
-  const settings = new SettingRepository(db);
+  const commitUsage = hostModels ? undefined : new CommitUsageStore(db);
   const auditLogs = new AuditLogRepository(db);
   const deliveries = new CommandDeliveryRepository(db);
   const artifacts = new ArtifactStore(db, join(dataDirectory, 'artifacts', 'content-addressed'), () => new Date().toISOString(), { writeFaultReporter: db });
   await artifacts.initialize();
-  const modelConnections = createModelConnectionService({
-    settings,
-    secretStore,
+  const modelConnections = hostModels ? undefined : createModelConnectionService({
+    settings: new SettingRepository(db),
+    secretStore: options.secretStore ?? await createApplicationSecretStore(dataDirectory),
     save: () => db.save(),
     fetch: options.fetch,
   });
@@ -120,9 +123,9 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
     now: () => new Date(),
   });
 
-  const commitCodexPool = createCommitCodexPool();
+  const commitCodexPool = hostModels ? undefined : createCommitCodexPool();
   const codexHome = options.codexHome ?? join(dataDirectory, 'codex');
-  const codexNativeEnabled = options.codexNativeEnabled ?? false;
+  const codexNativeEnabled = !hostModels && !!options.codexNativeEnabled;
   const codexAppServerManager: CodexAppServerManager | null = codexNativeEnabled
     ? createCodexAppServerManager({
         codexHome,
@@ -178,7 +181,7 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
   });
   server.addHook('preClose', async () => { closing = true; workbench.cancelReadQueries(); });
   server.addHook('onClose', async () => {
-    const results = await Promise.allSettled([commitCodexPool.close(), codexAppServerManager?.close(), repositorySetup.close()]);
+    const results = await Promise.allSettled([commitCodexPool?.close(), codexAppServerManager?.close(), repositorySetup.close()]);
     const errors = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
     if (errors.length) throw new AggregateError(errors, 'AstraGit AI 服务关闭失败。');
   });
@@ -622,161 +625,165 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
     }
   });
 
-  // —— 模型连接 ——
-  server.get('/api/model-connection-templates', async () => modelConnectionTemplates);
+  if (hostModels) {
+    server.get('/api/projects/:projectId/git/commit-models', () => hostModels.list());
+  } else if (modelConnections && commitCodexPool) {
+    // —— 模型连接 ——
+    server.get('/api/model-connection-templates', async () => modelConnectionTemplates);
 
-  server.get('/api/model-connections', async () => {
-    const items = await modelConnections.list();
-    return { items: items.map((item) => ({ ...item, apiKey: undefined })) };
-  });
+    server.get('/api/model-connections', async () => {
+      const items = await modelConnections.list();
+      return { items: items.map((item) => ({ ...item, apiKey: undefined })) };
+    });
 
-  server.post('/api/model-connections', async (request: FastifyRequest<{ Body: Record<string, unknown> }>, reply) => {
-    try {
-      const body = request.body;
-      const record = await modelConnections.create(body as never);
-      return reply.code(201).send({ ...record, apiKey: undefined });
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
-  server.patch('/api/model-connections/:id', async (request: FastifyRequest<{ Params: { id: string }; Body: Record<string, unknown> }>, reply) => {
-    try {
-      const record = await modelConnections.update(request.params.id, request.body as never);
-      return { ...record, apiKey: undefined };
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
-  server.delete('/api/model-connections/:id', async (request: FastifyRequest<{ Params: { id: string } }>, reply) => {
-    try {
-      await modelConnections.remove(request.params.id);
-      return { ok: true };
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
-  server.post('/api/model-connections/:id/refresh-models', async (request: FastifyRequest<{ Params: { id: string } }>, reply) => {
-    try {
-      return await modelConnections.refreshModels(request.params.id);
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
-  server.post('/api/model-connections/:id/diagnose', async (request: FastifyRequest<{ Params: { id: string } }>) => {
-    const { ok, message, discoveredModelCount } = await modelConnections.diagnose(request.params.id);
-    return { ok, message, discoveredModelCount };
-  });
-
-  server.post('/api/model-connections/:id/models', async (request: FastifyRequest<{ Params: { id: string }; Body: { modelId?: unknown; displayName?: unknown; protocolFamily?: unknown; enabled?: unknown } }>, reply) => {
-    try {
-      const connection = await modelConnections.get(request.params.id);
-      if (!connection) return reply.code(404).send({ error: 'ASTRAGIT_MODEL_CONNECTION_NOT_FOUND', message: '模型连接不存在。' });
-      const modelId = typeof request.body?.modelId === 'string' ? request.body.modelId.trim() : '';
-      if (!modelId || connection.models.some((model) => model.id === modelId)) {
-        return reply.code(400).send({ error: 'ASTRAGIT_MODEL_ID_INVALID', message: modelId ? '该模型已存在。' : '请输入模型 ID。' });
+    server.post('/api/model-connections', async (request: FastifyRequest<{ Body: Record<string, unknown> }>, reply) => {
+      try {
+        const body = request.body;
+        const record = await modelConnections.create(body as never);
+        return reply.code(201).send({ ...record, apiKey: undefined });
+      } catch (error) {
+        return sendError(reply, error);
       }
-      const model = createManualModel(modelId, connection);
-      const { displayName, protocolFamily, enabled } = request.body;
-      if (typeof displayName === 'string' && displayName.trim()) model.displayName = displayName.trim();
-      if (protocolFamily === 'openai_responses' || protocolFamily === 'anthropic_messages') model.protocolFamily = protocolFamily;
-      if (typeof enabled === 'boolean') model.enabled = enabled;
-      const updated = await modelConnections.update(connection.id, { ...connection, models: [...connection.models, model] });
-      return { ...updated, apiKey: undefined };
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
-  function codexModelOptions(models: readonly CodexModelCapability[]) {
-    return models.filter(model => model.raw.hidden !== true).map(model => {
-      const displayName = model.displayName || model.model;
-      return { id: `codex:${model.model}`, sourceId: 'codex', sourceName: 'Codex', displayName, label: `Codex · ${displayName}` };
     });
-  }
 
-  async function readCodexConnection(manager: CodexAppServerManager, refresh = false) {
-    let capabilities = await manager.ensureReady({
-      commandPath: options.currentCodexRuntimeCommandPath?.() ?? '',
-      ...(options.codexExternalAgentHome ? { externalAgentHome: options.codexExternalAgentHome } : {}),
+    server.patch('/api/model-connections/:id', async (request: FastifyRequest<{ Params: { id: string }; Body: Record<string, unknown> }>, reply) => {
+      try {
+        const record = await modelConnections.update(request.params.id, request.body as never);
+        return { ...record, apiKey: undefined };
+      } catch (error) {
+        return sendError(reply, error);
+      }
     });
-    const account = await manager.readAccount();
-    const canUseModels = account.signedIn || !account.requiresOpenaiAuth;
-    if (canUseModels) {
-      capabilities = refresh ? await manager.refreshModels() : await manager.readModels();
+
+    server.delete('/api/model-connections/:id', async (request: FastifyRequest<{ Params: { id: string } }>, reply) => {
+      try {
+        await modelConnections.remove(request.params.id);
+        return { ok: true };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    });
+
+    server.post('/api/model-connections/:id/refresh-models', async (request: FastifyRequest<{ Params: { id: string } }>, reply) => {
+      try {
+        return await modelConnections.refreshModels(request.params.id);
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    });
+
+    server.post('/api/model-connections/:id/diagnose', async (request: FastifyRequest<{ Params: { id: string } }>) => {
+      const { ok, message, discoveredModelCount } = await modelConnections.diagnose(request.params.id);
+      return { ok, message, discoveredModelCount };
+    });
+
+    server.post('/api/model-connections/:id/models', async (request: FastifyRequest<{ Params: { id: string }; Body: { modelId?: unknown; displayName?: unknown; protocolFamily?: unknown; enabled?: unknown } }>, reply) => {
+      try {
+        const connection = await modelConnections.get(request.params.id);
+        if (!connection) return reply.code(404).send({ error: 'ASTRAGIT_MODEL_CONNECTION_NOT_FOUND', message: '模型连接不存在。' });
+        const modelId = typeof request.body?.modelId === 'string' ? request.body.modelId.trim() : '';
+        if (!modelId || connection.models.some((model) => model.id === modelId)) {
+          return reply.code(400).send({ error: 'ASTRAGIT_MODEL_ID_INVALID', message: modelId ? '该模型已存在。' : '请输入模型 ID。' });
+        }
+        const model = createManualModel(modelId, connection);
+        const { displayName, protocolFamily, enabled } = request.body;
+        if (typeof displayName === 'string' && displayName.trim()) model.displayName = displayName.trim();
+        if (protocolFamily === 'openai_responses' || protocolFamily === 'anthropic_messages') model.protocolFamily = protocolFamily;
+        if (typeof enabled === 'boolean') model.enabled = enabled;
+        const updated = await modelConnections.update(connection.id, { ...connection, models: [...connection.models, model] });
+        return { ...updated, apiKey: undefined };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    });
+
+    function codexModelOptions(models: readonly CodexModelCapability[]) {
+      return models.filter(model => model.raw.hidden !== true).map(model => {
+        const displayName = model.displayName || model.model;
+        return { id: `codex:${model.model}`, sourceId: 'codex', sourceName: 'Codex', displayName, label: `Codex · ${displayName}` };
+      });
     }
-    return { capabilities, account, canUseModels };
-  }
 
-  async function loadCodexAccount(refresh = false) {
-    if (!codexAppServerManager) return { available: false, signedIn: false, code: 'ASTRAGIT_CODEX_DISABLED', message: 'Codex 尚未启用。' };
-    try {
-      const { capabilities, account, canUseModels } = await readCodexConnection(codexAppServerManager, refresh);
-      const models = canUseModels ? codexModelOptions(capabilities.models) : [];
-      return { available: true, signedIn: account.signedIn, requiresOpenaiAuth: account.requiresOpenaiAuth, modelCount: capabilities.models.length, codexHome, models };
-    } catch (error) {
-      if (refresh) throw error;
-      return { available: true, signedIn: false, message: redactSensitiveText(error instanceof Error ? error.message : 'Codex 不可用。').text, codexHome };
-    }
-  }
-
-  // —— Codex 账户 ——
-  server.get('/api/codex/account', async () => loadCodexAccount());
-  server.post('/api/codex/models/refresh', async (_request, reply) => {
-    try { return await loadCodexAccount(true); }
-    catch (error) { return sendError(reply, error); }
-  });
-
-  server.post('/api/codex/account/login/chatgpt', async (_request, reply) => {
-    if (!codexAppServerManager) return reply.code(409).send({ error: 'ASTRAGIT_CODEX_DISABLED', message: 'Codex 尚未启用。' });
-    try {
-      await codexAppServerManager.ensureReady({
+    async function readCodexConnection(manager: CodexAppServerManager, refresh = false) {
+      let capabilities = await manager.ensureReady({
         commandPath: options.currentCodexRuntimeCommandPath?.() ?? '',
         ...(options.codexExternalAgentHome ? { externalAgentHome: options.codexExternalAgentHome } : {}),
       });
-      const result = await codexAppServerManager.startChatGptLogin();
-      return result;
-    } catch (error) {
-      return sendError(reply, error);
+      const account = await manager.readAccount();
+      const canUseModels = account.signedIn || !account.requiresOpenaiAuth;
+      if (canUseModels) {
+        capabilities = refresh ? await manager.refreshModels() : await manager.readModels();
+      }
+      return { capabilities, account, canUseModels };
     }
-  });
 
-  server.get('/api/codex/account/login/chatgpt/status', async (request: FastifyRequest<{ Querystring: { generationId?: string; loginId?: string } }>, reply) => {
-    if (!codexAppServerManager) return reply.code(409).send({ error: 'ASTRAGIT_CODEX_DISABLED', message: 'Codex 尚未启用。' });
-    if (!request.query.generationId || !request.query.loginId) return reply.code(400).send({ error: 'ASTRAGIT_CODEX_LOGIN_ID_REQUIRED', message: '登录身份无效。' });
-    try {
-      return await codexAppServerManager.readChatGptLoginStatus({ generationId: request.query.generationId, loginId: request.query.loginId });
-    } catch (error) {
-      return sendError(reply, error);
+    async function loadCodexAccount(refresh = false) {
+      if (!codexAppServerManager) return { available: false, signedIn: false, code: 'ASTRAGIT_CODEX_DISABLED', message: 'Codex 尚未启用。' };
+      try {
+        const { capabilities, account, canUseModels } = await readCodexConnection(codexAppServerManager, refresh);
+        const models = canUseModels ? codexModelOptions(capabilities.models) : [];
+        return { available: true, signedIn: account.signedIn, requiresOpenaiAuth: account.requiresOpenaiAuth, modelCount: capabilities.models.length, codexHome, models };
+      } catch (error) {
+        if (refresh) throw error;
+        return { available: true, signedIn: false, message: redactSensitiveText(error instanceof Error ? error.message : 'Codex 不可用。').text, codexHome };
+      }
     }
-  });
 
-  // —— AI commit ——
-  server.get('/api/projects/:projectId/git/commit-models', async (request: FastifyRequest<{ Params: { projectId: string } }>, reply) => {
-    if (!projects.getById(request.params.projectId)) return reply.code(404).send({ error: 'ASTRAGIT_PROJECT_NOT_FOUND', message: '项目不存在。' });
-    const items = (await modelConnections.listSelectableModels())
-      .filter((model: SelectableConnectionModel) => model.available && model.enabled && model.runtimeAdapter === 'http')
-      .map(({ id, sourceId, sourceName, displayName }: SelectableConnectionModel) => ({ id, sourceId, sourceName, displayName, label: `${sourceName} · ${displayName}` }));
-    let warning = '';
-    try {
-      if (!codexNativeEnabled || !codexAppServerManager) throw new Error('Codex 尚未启用。');
-      const { capabilities, canUseModels } = await readCodexConnection(codexAppServerManager);
-      if (!canUseModels) throw new Error('请先登录 Codex，再刷新模型列表。');
-      items.push(...codexModelOptions(capabilities.models));
-    } catch (error) {
-      warning = redactSensitiveText(error instanceof Error ? error.message : 'Codex 模型加载失败。').text;
-    }
-    if (codexNativeEnabled && items.some((item) => item.id.startsWith('codex:'))) {
-      const commandPath = options.currentCodexRuntimeCommandPath?.() ?? '';
-      void commitCodexPool.warm({ commandPath, codexHome, ...(options.codexExternalAgentHome ? { externalAgentHome: options.codexExternalAgentHome } : {}) }).catch(() => {
-        console.info(JSON.stringify({ event: 'git_commit_prewarm_failed' }));
-      });
-    }
-    return { items, warning };
-  });
+    // —— Codex 账户 ——
+    server.get('/api/codex/account', async () => loadCodexAccount());
+    server.post('/api/codex/models/refresh', async (_request, reply) => {
+      try { return await loadCodexAccount(true); }
+      catch (error) { return sendError(reply, error); }
+    });
+
+    server.post('/api/codex/account/login/chatgpt', async (_request, reply) => {
+      if (!codexAppServerManager) return reply.code(409).send({ error: 'ASTRAGIT_CODEX_DISABLED', message: 'Codex 尚未启用。' });
+      try {
+        await codexAppServerManager.ensureReady({
+          commandPath: options.currentCodexRuntimeCommandPath?.() ?? '',
+          ...(options.codexExternalAgentHome ? { externalAgentHome: options.codexExternalAgentHome } : {}),
+        });
+        const result = await codexAppServerManager.startChatGptLogin();
+        return result;
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    });
+
+    server.get('/api/codex/account/login/chatgpt/status', async (request: FastifyRequest<{ Querystring: { generationId?: string; loginId?: string } }>, reply) => {
+      if (!codexAppServerManager) return reply.code(409).send({ error: 'ASTRAGIT_CODEX_DISABLED', message: 'Codex 尚未启用。' });
+      if (!request.query.generationId || !request.query.loginId) return reply.code(400).send({ error: 'ASTRAGIT_CODEX_LOGIN_ID_REQUIRED', message: '登录身份无效。' });
+      try {
+        return await codexAppServerManager.readChatGptLoginStatus({ generationId: request.query.generationId, loginId: request.query.loginId });
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    });
+
+    // —— AI commit ——
+    server.get('/api/projects/:projectId/git/commit-models', async (request: FastifyRequest<{ Params: { projectId: string } }>, reply) => {
+      if (!projects.getById(request.params.projectId)) return reply.code(404).send({ error: 'ASTRAGIT_PROJECT_NOT_FOUND', message: '项目不存在。' });
+      const items = (await modelConnections.listSelectableModels())
+        .filter((model: SelectableConnectionModel) => model.available && model.enabled && model.runtimeAdapter === 'http')
+        .map(({ id, sourceId, sourceName, displayName }: SelectableConnectionModel) => ({ id, sourceId, sourceName, displayName, label: `${sourceName} · ${displayName}` }));
+      let warning = '';
+      try {
+        if (!codexNativeEnabled || !codexAppServerManager) throw new Error('Codex 尚未启用。');
+        const { capabilities, canUseModels } = await readCodexConnection(codexAppServerManager);
+        if (!canUseModels) throw new Error('请先登录 Codex，再刷新模型列表。');
+        items.push(...codexModelOptions(capabilities.models));
+      } catch (error) {
+        warning = redactSensitiveText(error instanceof Error ? error.message : 'Codex 模型加载失败。').text;
+      }
+      if (codexNativeEnabled && items.some((item) => item.id.startsWith('codex:'))) {
+        const commandPath = options.currentCodexRuntimeCommandPath?.() ?? '';
+        void commitCodexPool.warm({ commandPath, codexHome, ...(options.codexExternalAgentHome ? { externalAgentHome: options.codexExternalAgentHome } : {}) }).catch(() => {
+          console.info(JSON.stringify({ event: 'git_commit_prewarm_failed' }));
+        });
+      }
+      return { items, warning };
+    });
+  }
 
   registerCommitSelectionRoutes(server, workbench);
 
@@ -873,6 +880,14 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
           ...(typeof body.modelRef === 'string' ? { modelRef: body.modelRef } : {}),
         };
         const run = async () => {
+          if (hostModels) {
+            let text = '';
+            return hostModels.generate({ ...buildGitCommitPrompt(input), modelRef: input.modelRef }, controller.signal, {
+              onText: delta => { text += delta; emit({ type: 'text', text }); },
+              onThinking: () => {},
+            });
+          }
+          if (!modelConnections || !commitUsage || !commitCodexPool) throw new Error('模型服务不可用。');
           if (input.modelRef?.startsWith('codex:')) {
             if (!codexNativeEnabled) throw new Error('Codex 尚未启用。');
             return await commitCodexPool.generate(input, {
@@ -935,6 +950,8 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
         : readReviewContext(id, input, signal);
     },
     generate: async (input, task, signal, events) => {
+      if (hostModels) return hostModels.generate({ ...task, modelRef: input.modelRef }, signal, events);
+      if (!modelConnections || !commitCodexPool) throw new Error('模型服务不可用。');
       if (!input.modelRef.startsWith('codex:')) return generateGitModelText(modelConnections, task, signal, options.fetch, events);
       if (!codexNativeEnabled) throw Object.assign(new Error('Codex 尚未启用，请在 AI 设置中配置模型。'), { statusCode: 409 });
       return commitCodexPool.generate({ repositoryName: '', stagedDiff: task.prompt, files: ['review-context'], language: input.language, modelRef: input.modelRef }, {
@@ -945,7 +962,7 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
     },
   });
 
-  server.get('/api/usage/commit-messages', async () => commitUsage.list());
+  if (commitUsage) server.get('/api/usage/commit-messages', async () => commitUsage.list());
   server.get('/api/health', async () => ({ ok: true, service: 'astragit' }));
 
   const host = options.host ?? '127.0.0.1';
