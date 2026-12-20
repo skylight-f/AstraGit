@@ -11,7 +11,7 @@
   --base-theme-text: var(--base-text-primary);
   --base-theme-text-secondary: var(--base-text-secondary);
   --base-theme-text-tertiary: var(--base-text-muted);
-  --base-theme-accent-highlight: #daa3fa;
+  --base-theme-accent-highlight: var(--base-brand-highlight);
   --base-theme-accent-soft: var(--base-brand-hover);
   --base-theme-accent-secondary-soft: color-mix(in srgb, var(--base-brand-highlight) 10%, transparent);
   --base-theme-selection: var(--base-brand-selection);
@@ -884,7 +884,7 @@ body:has(.macos-ai-app.zeus-shell) {
 
 /*
  * 2026-09-07 玻璃底色校正：页面底色交给 macOS 原生 vibrancy，工作区不再铺设蓝色渐变。
- * 大面积区域保持透明；需要分层的内容只使用低透明度中性色表面，品牌紫色用于操作和选中态。
+ * 大面积区域保持透明；需要分层的内容只使用低透明度中性色表面，品牌强调色用于操作和选中态。
  */
 html:has(.macos-ai-app.zeus-shell),
 body:has(.macos-ai-app.zeus-shell) {
@@ -1574,7 +1574,7 @@ body:has(.macos-ai-app.zeus-shell) {
   min-block-size: 32px;
   margin-block-end: 4px;
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--base-product-text);
 }
 .macos-ai-app.zeus-shell .project-workspace-mode-toolbar {
@@ -1776,7 +1776,7 @@ body:has(.macos-ai-app.zeus-shell) {
   max-inline-size: 55%;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: 650;
+  font-weight: 600;
 }
 .macos-ai-app.zeus-shell .project-git-navigator .project-git-navigation-repository-label > small {
   flex: 1;
@@ -3407,7 +3407,7 @@ body:has(.macos-ai-app.zeus-shell) {
   color: var(--base-product-muted);
   display: flex;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 8px;
   min-block-size: 28px;
   padding: 0 8px;
@@ -3457,7 +3457,7 @@ body:has(.macos-ai-app.zeus-shell) {
 
 .macos-ai-app.zeus-shell .project-global-search-group button strong {
   font-size: 12px;
-  font-weight: 580;
+  font-weight: 600;
 }
 
 .macos-ai-app.zeus-shell .project-global-search-group button small,
@@ -3539,7 +3539,7 @@ body:has(.macos-ai-app.zeus-shell) {
     color: #f5f6f8;
     content: attr(data-tooltip);
     font-size: 12px;
-    font-weight: 520;
+    font-weight: 500;
     inset-inline-start: calc(100% + 12px);
     line-height: 1;
     opacity: 0;
@@ -3662,7 +3662,7 @@ body:has(.macos-ai-app.zeus-shell) {
   color: var(--base-product-text);
   display: grid;
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 500;
   gap: 12px;
   grid-template-columns: 24px minmax(0, 1fr);
   inline-size: 100%;
@@ -4206,5 +4206,48 @@ body:has(.macos-ai-app.zeus-shell) {
     background: transparent !important;
     box-shadow: none !important;
     position: static;
+  }
+}
+
+/*
+ * 辅助功能：系统开启减弱透明度、增强对比度时，移除模糊并加强文字与边界对比。
+ * 这些规则放在主题映射末尾，覆盖前面的半透明表面和焦点样式。
+ */
+@media (prefers-reduced-transparency: reduce) {
+  .macos-ai-app.zeus-shell,
+  .macos-ai-app.zeus-shell *,
+  .zeus-modal-portal-root,
+  .zeus-modal-portal-root * {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .macos-ai-app,
+  .macos-ai-app.zeus-shell,
+  .zeus-modal-portal-root {
+    --base-overlay-backdrop-filter: none;
+    --base-theme-surface: var(--base-color-surface);
+    --base-theme-surface-strong: var(--base-color-surface);
+    --base-theme-surface-inset: var(--base-color-surface);
+    --base-theme-surface-muted: var(--base-color-surface);
+    --base-theme-control: var(--base-color-surface);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .macos-ai-app,
+  .macos-ai-app.zeus-shell,
+  .zeus-modal-portal-root {
+    --base-text-secondary: light-dark(rgba(0, 0, 0, 0.78), rgba(255, 255, 255, 0.8));
+    --base-text-muted: light-dark(rgba(0, 0, 0, 0.68), rgba(255, 255, 255, 0.72));
+    --base-color-card-border: light-dark(rgb(0 0 0 / 28%), rgb(255 255 255 / 36%));
+    --base-color-control-border: light-dark(rgb(0 0 0 / 42%), rgb(255 255 255 / 42%));
+    --base-divider-color: light-dark(rgb(0 0 0 / 22%), rgb(255 255 255 / 30%));
+    --base-theme-border: var(--base-color-card-border);
+    --base-theme-border-strong: var(--base-color-control-border);
+  }
+
+  .macos-ai-app :where(button, summary, [role='button'], [role='tab'], [role='option'], a[href]):focus-visible {
+    outline-width: 3px;
   }
 }

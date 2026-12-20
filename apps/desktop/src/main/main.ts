@@ -25,7 +25,7 @@ import { desktopMenuTemplate } from './desktopMenu.js';
 import { mainWindowMinimumSize, readMainWindowState, saveMainWindowState } from './mainWindowState.js';
 
 // Electron 的 ESM 命名空间会枚举全部懒加载 API；只读取实际使用项，避免初始化未使用的 safeStorage。
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell } = createRequire(import.meta.url)('electron') as typeof import('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, screen, session, shell } = createRequire(import.meta.url)('electron') as typeof import('electron');
 configureChromiumStorage(app.commandLine);
 
 let mainWindow: ElectronBrowserWindow | null = null;
@@ -62,6 +62,13 @@ const { development, name, dataDirectory } = applicationIdentity({
 });
 app.setName(name);
 const isWindows = process.platform === 'win32';
+/** Windows 主窗口标题栏高度与 Astra / VS Code 保持一致。 */
+const WINDOWS_TITLEBAR_HEIGHT = 35;
+
+/** 原生窗口按钮颜色跟随当前明暗外观。 */
+function windowsTitleBarSymbolColor(): string {
+  return nativeTheme.shouldUseDarkColors ? '#f4f4f5' : '#27272a';
+}
 const windowsUpdateError = isWindows ? process.env.ASTRAGIT_WINDOWS_UPDATE_ERROR : undefined;
 delete process.env.ASTRAGIT_WINDOWS_UPDATE_ERROR;
 if (isWindows) app.setAppUserModelId('com.astragit.desktop');
@@ -272,7 +279,7 @@ async function loadMainWindow(): Promise<void> {
     title: 'AstraGit',
     icon: applicationIconPath(),
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } } : {}),
-    ...(isWindows ? { titleBarStyle: 'hidden' as const, titleBarOverlay: { color: '#00000000', symbolColor: '#252b37', height: 48 } } : {}),
+    ...(isWindows ? { titleBarStyle: 'hidden' as const, titleBarOverlay: { color: '#00000000', symbolColor: windowsTitleBarSymbolColor(), height: WINDOWS_TITLEBAR_HEIGHT } } : {}),
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -281,6 +288,14 @@ async function loadMainWindow(): Promise<void> {
     },
   });
   const window = mainWindow;
+  if (isWindows) {
+    const syncTitleBarOverlay = () => {
+      if (window.isDestroyed()) return;
+      window.setTitleBarOverlay({ color: '#00000000', symbolColor: windowsTitleBarSymbolColor(), height: WINDOWS_TITLEBAR_HEIGHT });
+    };
+    nativeTheme.on('updated', syncTitleBarOverlay);
+    window.once('closed', () => nativeTheme.removeListener('updated', syncTitleBarOverlay));
+  }
   if (savedWindow?.mode === 'maximized') {
     window.maximize();
     window.show();

@@ -879,7 +879,7 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
               comparisonMode={diffWindowRequest.comparisonMode}
               revisions={diffWindowRequest.revisions}
               language={props.language}
-              appearance="light"
+              appearance="system"
             />
           </div>
         </ModalPortal>

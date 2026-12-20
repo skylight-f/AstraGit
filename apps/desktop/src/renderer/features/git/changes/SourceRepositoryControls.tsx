@@ -61,6 +61,6 @@ export function SourceRepositoryControls(props: {
         setResults(next);
       })} /> : null}
     </MotionPresence>
-    {preview ? <ModalPortal role="dialog" aria-label={zh ? '分支差异' : 'Branch diff'} rootClassName="gitapp-diff-root" onDismiss={() => setPreview(null)}><div className="gitapp-diff-dialog" data-modal-surface="dialog"><header><strong>{preview.comparisonRef}</strong><button type="button" onClick={() => setPreview(null)}>{zh ? '关闭' : 'Close'}</button></header><ProjectGitDiffWindow client={props.client} projectId={props.projectId} {...preview} stage="combined" language={zh ? 'zh-CN' : 'en-US'} appearance="light" /></div></ModalPortal> : null}
+    {preview ? <ModalPortal role="dialog" aria-label={zh ? '分支差异' : 'Branch diff'} rootClassName="gitapp-diff-root" onDismiss={() => setPreview(null)}><div className="gitapp-diff-dialog" data-modal-surface="dialog"><header><strong>{preview.comparisonRef}</strong><button type="button" onClick={() => setPreview(null)}>{zh ? '关闭' : 'Close'}</button></header><ProjectGitDiffWindow client={props.client} projectId={props.projectId} {...preview} stage="combined" language={zh ? 'zh-CN' : 'en-US'} appearance="system" /></div></ModalPortal> : null}
   </>;
 }

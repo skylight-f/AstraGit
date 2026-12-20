@@ -1,4 +1,4 @@
-.gitapp-review-progress { margin: 12px; color: #7446d8; font-size: 12px; }
+.gitapp-review-progress { margin: 12px; color: var(--base-brand-text); font-size: 12px; }
 .gitapp-review-thinking { margin: 12px; padding: 8px 12px; border: 1px solid var(--base-shell-line); border-radius: 8px; background: var(--base-shell-bg); }
 .gitapp-review-thinking > summary { color: var(--base-shell-muted); cursor: pointer; }
 .gitapp-review-thinking > pre { max-height: 220px; margin: 8px 0 0; overflow: auto; scrollbar-gutter: stable; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: var(--base-shell-muted); }

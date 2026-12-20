@@ -791,7 +791,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 
 .macos-ai-app .zeus-source-list-row[data-source-list-level='root'] .zeus-source-list-row-main {
   font-size: 12px;
-  font-weight: 510;
+  font-weight: 500;
   gap: 8px;
   grid-template-columns: 20px minmax(0, 1fr) auto;
   min-block-size: 28px;
@@ -804,7 +804,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 
 .macos-ai-app .zeus-source-list-row[data-source-list-level='nested'] .zeus-source-list-row-main {
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 4px;
   grid-template-columns: 16px minmax(0, 1fr) auto;
   min-block-size: 24px;
@@ -837,7 +837,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .zeus-source-list-row-state {
   color: var(--base-project-menu-muted);
   font-size: 12px;
-  font-weight: 640;
+  font-weight: 600;
   justify-self: end;
   min-inline-size: 20px;
   text-align: end;
@@ -969,7 +969,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   color: var(--base-product-muted);
   display: flex;
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   gap: 8px;
   letter-spacing: 0.02em;
   margin-block: 8px 4px;

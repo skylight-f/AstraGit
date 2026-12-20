@@ -22,14 +22,14 @@
 .git-file-origins { min-height:0; flex:1; overflow:auto; scrollbar-gutter:stable; outline-offset:-2px; }
 .git-file-origins-rows { min-width:100%; width:max-content; box-sizing:border-box; }
 .git-file-origin-row { display:flex; align-items:center; height:28px; font:12px/28px ui-monospace,SFMono-Regular,Menlo,monospace; }
-.git-file-origin-author { position:sticky; left:0; display:flex; align-items:center; gap:8px; width:208px; flex:0 0 208px; box-sizing:border-box; padding-inline:8px; background:var(--base-product-panel-muted,#f6f7fa); border-right:1px solid var(--base-product-line); height:28px; }
+.git-file-origin-author { position:sticky; left:0; display:flex; align-items:center; gap:8px; width:208px; flex:0 0 208px; box-sizing:border-box; padding-inline:8px; background:var(--base-product-panel-muted); border-right:1px solid var(--base-product-line); height:28px; }
 .git-file-origin-author > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--base-product-muted); font-size:12px; }
 .git-file-origin-author > time { flex-shrink:0; color:var(--base-product-muted); font-size:12px; }
-.git-file-origin-author button,.git-file-origin-source { padding:0 4px; border:0; font:inherit; color:var(--base-product-accent,#7546dc); background:transparent; cursor:pointer; flex-shrink:0; }
+.git-file-origin-author button,.git-file-origin-source { padding:0 4px; border:0; font:inherit; color:var(--base-product-accent); background:transparent; cursor:pointer; flex-shrink:0; }
 .git-file-origin-source { min-width:6ch; text-align:right; color:var(--base-product-muted); margin-right:8px; }
 .git-file-origin-row button:disabled { cursor:default; color:var(--base-product-muted); }
 .git-file-origin-row > code { white-space:pre; font:inherit; padding-right:16px; user-select:text; }
-.git-file-origin-row.is-uncommitted { background:var(--base-product-panel-muted,#f6f7fa); }
+.git-file-origin-row.is-uncommitted { background:var(--base-product-panel-muted); }
 .git-file-origin-row.is-current { background:var(--base-product-selected); }
 .git-file-origin-row button:focus-visible,.git-file-history-dialog button:focus-visible { outline:2px solid var(--base-control-focus); outline-offset:-2px; }
 .project-git-commit-file-tree .git-commit-file-row { display:flex; min-width:0; align-items:center; }

@@ -80,7 +80,8 @@ process.on('SIGTERM', () => void stop(143));
 
 function runBuild(args, cwd = desktop) {
   return new Promise((resolveExit, reject) => {
-    const child = spawn('pnpm', args, { cwd, env, stdio: 'inherit', detached: process.platform !== 'win32' });
+    // Windows 的 pnpm 是 .cmd 包装脚本，需要 shell 才能由 Node 启动。
+    const child = spawn('pnpm', args, { cwd, env, stdio: 'inherit', detached: process.platform !== 'win32', shell: process.platform === 'win32' });
     buildProcess = child;
     child.once('error', reject);
     child.once('exit', code => {

@@ -14,13 +14,13 @@
 .gitapp-usage-grid { display: grid; grid-template-columns: 16px repeat(var(--base-weeks), minmax(8px, 1fr)); gap: 4px; align-items: center; }
 .gitapp-usage-month, .gitapp-usage-weekday, .gitapp-usage-legend { font-size: 12px; color: var(--base-shell-muted); white-space: nowrap; }
 .gitapp-usage-weekday { text-align: center; }
-.gitapp-usage-calendar [data-level], .gitapp-usage-calendar [data-unknown] { border: 0; border-radius: 4px; background: #e9ecf1; }
+.gitapp-usage-calendar [data-level], .gitapp-usage-calendar [data-unknown] { border: 0; border-radius: 4px; background: var(--base-usage-level-0); }
 .gitapp-usage-grid button { width: 100%; min-width: 0; padding: 0; aspect-ratio: 1; cursor: pointer; }
-.gitapp-usage-calendar [data-level="1"] { background: #d1dcff; }
-.gitapp-usage-calendar [data-level="2"] { background: #92a8ff; }
-.gitapp-usage-calendar [data-level="3"] { background: #5873d7; }
-.gitapp-usage-calendar [data-level="4"] { background: #334681; }
-.gitapp-usage-calendar [data-unknown="true"] { background: repeating-linear-gradient(135deg, #d4d9e3 0 2px, #f4f5f8 2px 4px); }
+.gitapp-usage-calendar [data-level="1"] { background: var(--base-usage-level-1); }
+.gitapp-usage-calendar [data-level="2"] { background: var(--base-usage-level-2); }
+.gitapp-usage-calendar [data-level="3"] { background: var(--base-usage-level-3); }
+.gitapp-usage-calendar [data-level="4"] { background: var(--base-usage-level-4); }
+.gitapp-usage-calendar [data-unknown="true"] { background: var(--base-usage-unknown); }
 .gitapp-usage-grid button:is(:focus-visible, [aria-pressed="true"]) { outline: 2px solid var(--base-shell-brand-ink); outline-offset: 1px; }
 .gitapp-usage-legend { display: flex; align-items: center; gap: 4px; margin-top: 12px; }
 .gitapp-usage-legend span { margin: 0 4px; }

@@ -598,7 +598,7 @@ export function ProjectSourceChanges(props: {
               filePath=""
               stage="combined"
               language={props.language}
-              appearance="light"
+              appearance="system"
               embeddedTitle={`${stashRepository.name} / ${selectedStash.ref}`}
             />
           ) : <p className="source-git-empty">{label('选择贮藏条目查看差异', 'Select a stash to see its diff')}</p>}

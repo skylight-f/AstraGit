@@ -22,7 +22,7 @@
   min-block-size: 32px;
   gap: 8px;
   padding: 4px 8px;
-  font: 12px/1.35 system-ui;
+  font: 12px/1.35 var(--base-font-family-ui);
 }
 
 .macos-ai-app .ai-model-select-popover .zeus-select-option[aria-selected='true'] {
@@ -67,7 +67,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--base-shell-ink);
-  font: 12px/1.35 system-ui;
+  font: 12px/1.35 var(--base-font-family-ui);
   text-align: left;
   cursor: pointer;
 }

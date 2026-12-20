@@ -50,13 +50,16 @@ function ProjectSection({ name, projects, zh, onOpen, onRemove, onEdit }: Projec
   </section>;
 }
 
-export function ProjectList({ projects, zh, actions, children, onOpen, onRemove }: ProjectListActions & {
+export function ProjectList({ projects, zh, actions, emptyState, children, onOpen, onRemove }: ProjectListActions & {
   projects: GitAppProject[] | null;
   actions: ReactNode;
+  emptyState?: ReactNode;
   children?: ReactNode;
 }) {
   const [groups, setGroups] = useState(readProjectGroups);
   const [draft, setDraft] = useState<ProjectGroup | null>(null);
+  const [confirmDissolve, setConfirmDissolve] = useState(false);
+  const empty = projects === null || (!projects.length && !groups.length);
   const groupByProject = new Map<string, ProjectGroup>();
   for (const group of groups) {
     for (const id of group.projectIds) groupByProject.set(id, group);
@@ -82,7 +85,7 @@ export function ProjectList({ projects, zh, actions, children, onOpen, onRemove 
     }
   }
 
-  return <div className="gitapp-shell gitapp-list-page macos-ai-app theme-light">
+  return <div className="gitapp-shell gitapp-list-page macos-ai-app zeus-shell theme-system">
     <div className="gitapp-project-page-content">
       <header className="gitapp-project-toolbar">
         <h1>{text('项目', 'Projects')}</h1>
@@ -95,10 +98,13 @@ export function ProjectList({ projects, zh, actions, children, onOpen, onRemove 
       </header>
       <div className="gitapp-project-scroll">
         {children}
-        {projects === null || (!projects.length && !groups.length) ? <p className="gitapp-projects gitapp-project-list-status" role="status">
-          {projects === null ? text('正在加载项目…', 'Loading projects…') : text('还没有项目', 'No projects yet')}
-        </p> : <>
-          {groups.map(group => <ProjectSection key={group.id} name={group.name} projects={members.get(group.id)!} zh={zh} onOpen={onOpen} onRemove={onRemove} onEdit={() => setDraft(group)} />)}
+        {empty ? <div className="gitapp-project-empty">
+          <p className="gitapp-projects gitapp-project-list-status" role="status">
+            {projects === null ? text('正在加载项目…', 'Loading projects…') : text('还没有项目', 'No projects yet')}
+          </p>
+          {projects !== null && !projects.length && !groups.length && emptyState ? emptyState : null}
+        </div> : <>
+          {groups.map(group => <ProjectSection key={group.id} name={group.name} projects={members.get(group.id)!} zh={zh} onOpen={onOpen} onRemove={onRemove} onEdit={() => { setConfirmDissolve(false); setDraft(group); }} />)}
           {ungrouped.length > 0 && <ProjectSection name={groups.length ? text('未分组', 'Ungrouped') : undefined} projects={ungrouped} zh={zh} onOpen={onOpen} onRemove={onRemove} />}
         </>}
       </div>
@@ -108,7 +114,7 @@ export function ProjectList({ projects, zh, actions, children, onOpen, onRemove 
       title={existing ? text('编辑分组', 'Edit group') : text('新建分组', 'New group')}
       zh={zh} busy={false} submitDisabled={!name || duplicate}
       submitLabel={existing ? text('保存', 'Save') : text('创建', 'Create')}
-      onClose={() => setDraft(null)}
+      onClose={() => { setConfirmDissolve(false); setDraft(null); }}
       onSubmit={event => {
         event.preventDefault();
         if (name && !duplicate) save(updateProjectGroup(groups, { ...draft, name }));
@@ -131,11 +137,21 @@ export function ProjectList({ projects, zh, actions, children, onOpen, onRemove 
           </label>;
         })}
       </fieldset>}
-      {existing && <Button size="compact" variant="danger" onClick={() => {
-        if (window.confirm(text(`解散「${existing.name}」并将组内项目移到未分组？`, `Dissolve "${existing.name}" and move its projects to Ungrouped?`))) {
-          save(groups.filter(group => group.id !== existing.id));
-        }
-      }}>{text('解散分组', 'Dissolve group')}</Button>}
+      {existing && <Button size="compact" variant="danger" onClick={() => setConfirmDissolve(true)}>{text('解散分组', 'Dissolve group')}</Button>}
     </FormDialog>}
+    {draft && existing && confirmDissolve ? <FormDialog
+      className="gitapp-group-editor"
+      title={text('解散分组', 'Dissolve group')}
+      description={text(`解散「${existing.name}」？组内项目会移到未分组。`, `Dissolve "${existing.name}"? Its projects move to Ungrouped.`)}
+      zh={zh} danger busy={false}
+      submitLabel={text('解散分组', 'Dissolve group')}
+      onClose={() => setConfirmDissolve(false)}
+      onSubmit={event => {
+        event.preventDefault();
+        const next = groups.filter(group => group.id !== existing.id);
+        setConfirmDissolve(false);
+        save(next);
+      }}
+    /> : null}
   </div>;
 }

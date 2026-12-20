@@ -27,15 +27,15 @@
   --base-status-warning-line: light-dark(#ffdaad, #a64a11);
   --base-font-color-gy1: rgba(0, 0, 0, 0.9);
   --base-font-color-gy2: rgba(0, 0, 0, 0.6);
-  --base-font-color-gy3: rgba(0, 0, 0, 0.4);
+  --base-font-color-gy3: rgba(0, 0, 0, 0.55);
   --base-font-color-gy4: rgba(0, 0, 0, 0.22);
   --base-text-primary: light-dark(var(--base-font-color-gy1), rgba(255, 255, 255, 0.9));
   --base-text-secondary: light-dark(var(--base-font-color-gy2), rgba(255, 255, 255, 0.6));
-  --base-text-muted: light-dark(var(--base-font-color-gy3), rgba(255, 255, 255, 0.4));
+  --base-text-muted: light-dark(var(--base-font-color-gy3), rgba(255, 255, 255, 0.55));
   --base-text-disabled: light-dark(var(--base-font-color-gy4), rgba(255, 255, 255, 0.22));
   --base-font-family-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   --base-font-family-mono: 'SFMono-Regular', 'SF Mono', Consolas, ui-monospace, monospace;
-  --base-type-size-micro: 12px;
+  --base-type-size-micro: 11px;
   --base-type-size-caption: 12px;
   --base-type-size-label: 12px;
   --base-type-size-control: 14px;
@@ -50,7 +50,7 @@
   --base-type-line-heading: 24px;
   --base-type-line-dialog-title: 28px;
   --base-type-weight-regular: 400;
-  --base-type-weight-medium: var(--base-type-weight-regular);
+  --base-type-weight-medium: 500;
   --base-type-weight-semibold: 600;
   --base-type-weight-bold: var(--base-type-weight-semibold);
   --base-space-0: 0px;
@@ -82,13 +82,30 @@
   --base-border-width: 1px;
   --base-divider-width: 1px;
   --base-divider-color: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 14%));
-  --base-color-canvas: #f4f7fb;
-  --base-color-surface: #ffffff;
+  --base-color-canvas: light-dark(#f4f7fb, #17191d);
+  --base-color-surface: light-dark(#ffffff, #24272c);
   --base-color-card-border: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 14%));
   --base-color-control-border: light-dark(rgb(0 0 0 / 22%), rgb(255 255 255 / 22%));
   --base-shadow-panel-1: 0 2px 6px rgb(0 0 0 / 10%);
   --base-shadow-panel-2: var(--base-shadow-panel-1);
   --base-shadow-panel-3: 0 4px 12px rgb(0 0 0 / 10%);
+  --base-diff-added-surface: light-dark(#e2f2e9, #1d3327);
+  --base-diff-incoming-surface: light-dark(#e5edfa, #1f2c47);
+  --base-diff-result-surface: light-dark(#f4f2fa, #2a2840);
+  --base-diff-added-line-surface: light-dark(#e4f4eb, #1d3327);
+  --base-diff-incoming-line-surface: light-dark(#e7eefb, #1f2c47);
+  --base-diff-added-border: light-dark(#5ea180, #4f9b77);
+  --base-diff-incoming-border: light-dark(#638dc9, #6f9be0);
+  --base-usage-level-0: light-dark(#e9ecf1, #2d3138);
+  --base-usage-level-1: light-dark(#d1dcff, #27365f);
+  --base-usage-level-2: light-dark(#92a8ff, #3a55a0);
+  --base-usage-level-3: light-dark(#5873d7, #566fd0);
+  --base-usage-level-4: light-dark(#334681, #8ea6f2);
+  --base-usage-unknown: repeating-linear-gradient(
+    135deg,
+    light-dark(#d4d9e3, #3a3f48) 0 2px,
+    light-dark(#f4f5f8, #2b2f36) 2px 4px
+  );
   --base-dialog-radius: var(--base-radius-medium);
   --base-control-radius: var(--base-radius-small);
   --base-card-radius: var(--base-radius-medium);

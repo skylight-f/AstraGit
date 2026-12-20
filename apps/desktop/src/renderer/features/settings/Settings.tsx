@@ -16,7 +16,7 @@ export function Settings(props: { client: DashboardClient; language: AppLanguage
   const { section, onSectionChange } = props;
   const page = useRef<HTMLElement>(null);
   useEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
-  return <main ref={page} tabIndex={-1} className="gitapp-settings-page macos-ai-app zeus-shell theme-light" aria-label={zh ? '设置' : 'Settings'}>
+  return <main ref={page} tabIndex={-1} className="gitapp-settings-page macos-ai-app zeus-shell theme-system" aria-label={zh ? '设置' : 'Settings'}>
     <div className="gitapp-settings-body">
       <nav className="gitapp-settings-tabs" aria-label={zh ? '设置分类' : 'Settings categories'}>
         <Button size="compact" variant="ghost" aria-current={section === 'general' ? 'page' : undefined} onClick={() => onSectionChange('general')}>{zh ? '通用' : 'General'}</Button>

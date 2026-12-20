@@ -48,10 +48,15 @@ body {
 
 .gitapp-frame {
   display: grid;
-  grid-template-rows: 48px minmax(0, 1fr);
+  --base-shell-titlebar-height: 48px;
+  grid-template-rows: var(--base-shell-titlebar-height) minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   background: var(--base-shell-bg);
+}
+
+.gitapp-frame.has-windows-titlebar {
+  --base-shell-titlebar-height: 35px;
 }
 
 .gitapp-titlebar {
@@ -66,45 +71,60 @@ body {
   -webkit-app-region: drag;
   user-select: none;
 }
-.gitapp-titlebar-leading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding-right: 8px; }
+.gitapp-titlebar-leading { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; padding-right: 8px; }
 .gitapp-titlebar:has(.gitapp-titlebar-development) { --base-gitapp-titlebar-leading-min: 352px; }
 .gitapp-titlebar-brand { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; padding-left: 4px; color: var(--base-shell-ink); font-size: 16px; font-weight: var(--base-type-weight-semibold); letter-spacing: -0.02em; }
+.gitapp-titlebar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--base-shell-muted); font-size: 14px; font-weight: var(--base-type-weight-medium); }
+.gitapp-titlebar-title::before { content: '/'; margin-inline-end: 8px; color: var(--base-shell-line); }
 .gitapp-titlebar-development { padding: 4px 8px; border: 1px solid var(--base-shell-brand-edge); border-radius: var(--base-control-radius); background: var(--base-shell-brand-selected); color: var(--base-shell-brand-ink); font-size: 12px; font-weight: 600; letter-spacing: normal; }
 .has-windows-titlebar .gitapp-titlebar {
-  grid-template-columns: minmax(max-content, 1fr) minmax(0, 460px) minmax(max-content, 1fr);
-  column-gap: var(--base-space-2);
-  padding-right: calc(12px + max(0px, 100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%)) + var(--base-review-window-growth, 0px));
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: stretch;
+  column-gap: 12px;
+  padding: 0 calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)) 0 0;
+  background: light-dark(#f3f3f3, #242424);
+  color: light-dark(#1f1f1f, #ebebeb);
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', var(--base-font-family-ui);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
 }
-.has-windows-titlebar .gitapp-titlebar-leading { justify-content: flex-start; padding-right: 0; }
-.gitapp-titlebar-menu { display: flex; align-items: center; white-space: nowrap; -webkit-app-region: no-drag; }
-.gitapp-titlebar-menu .zeus-button {
-  min-width: 0;
-  height: var(--base-control-compact-height);
-  padding: 0 var(--base-space-1);
-  border: 0;
-  border-radius: var(--base-control-radius);
-  background: transparent;
-  color: var(--base-shell-ink);
-  font: var(--base-type-size-caption)/var(--base-type-line-caption) var(--base-font-family-ui);
-  cursor: pointer;
-}
-.gitapp-titlebar-menu .zeus-button:hover { background: var(--base-brand-hover); }
-.gitapp-titlebar-menu .zeus-button:focus-visible { outline: 2px solid var(--base-shell-focus); outline-offset: -2px; }
-.gitapp-titlebar-menu .zeus-button[aria-expanded='true'] { background: var(--base-shell-brand-selected); color: var(--base-shell-brand-ink); }
+.has-windows-titlebar .gitapp-titlebar-leading { align-items: center; justify-content: flex-start; gap: 0; height: 100%; padding-right: 0; }
+.has-windows-titlebar .gitapp-titlebar-app-icon { display: block; flex: 0 0 16px; inline-size: 16px; block-size: 16px; margin-inline: 10px 8px; object-fit: contain; }
+.has-windows-titlebar .gitapp-titlebar-development { margin-inline-end: 8px; padding: 1px 5px; border: 0; border-radius: 3px; background: light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 12%)); color: inherit; font-size: 10px; font-weight: 500; line-height: 1.5; opacity: .8; letter-spacing: .01em; }
+.gitapp-titlebar-menu { display: flex; align-items: stretch; height: 100%; white-space: nowrap; -webkit-app-region: no-drag; }
+.gitapp-titlebar-menu-item { display: inline-flex; align-items: center; justify-content: center; height: 100%; margin: 0; padding: 0 8px; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; line-height: 1; white-space: nowrap; cursor: default; -webkit-app-region: no-drag; }
+.gitapp-titlebar-menu-item:hover:not(:disabled) { background: light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 10%)); }
+.gitapp-titlebar-menu-item:active:not(:disabled),
+.gitapp-titlebar-menu-item[aria-expanded='true'] { background: light-dark(rgb(0 0 0 / 13%), rgb(255 255 255 / 16%)); }
+.gitapp-titlebar-menu-item:focus-visible { outline: 1px solid light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 55%)); outline-offset: -2px; }
+.gitapp-titlebar-menu-item:disabled { opacity: .45; }
+.has-windows-titlebar .gitapp-global-search { align-self: center; justify-self: center; width: clamp(180px, 28vw, 420px); max-width: 100%; border-color: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 14%)); background: light-dark(rgb(255 255 255 / 92%), rgb(255 255 255 / 8%)); color: light-dark(rgb(0 0 0 / 62%), rgb(255 255 255 / 62%)); }
+.has-windows-titlebar .gitapp-global-search:focus-within { border-color: var(--base-shell-focus); background: light-dark(#ffffff, rgb(255 255 255 / 14%)); box-shadow: 0 0 0 1px var(--base-shell-focus); }
+.has-windows-titlebar .gitapp-global-search > input { color: light-dark(#1f1f1f, #ebebeb); }
+.has-windows-titlebar .gitapp-global-search > input::placeholder { color: light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 55%)); opacity: 1; }
+.has-windows-titlebar .gitapp-global-search > kbd { border-color: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 14%)); background: transparent; color: light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 55%)); font: 11px/16px var(--base-font-family-ui); }
 /* Keep the action container fitted to its controls; the remaining grid column is the titlebar's drag region. */
-.gitapp-titlebar-actions { justify-self: start; padding-left: 8px; -webkit-app-region: drag; }
+.gitapp-titlebar-actions { display: flex; align-items: center; gap: var(--base-space-1); justify-self: end; padding: 0 4px 0 0; -webkit-app-region: drag; }
 .gitapp-titlebar-actions > button { display: inline-flex; align-items: center; gap: var(--base-space-1); height: var(--base-control-compact-height); padding: 0 var(--base-space-2); border: var(--base-border-width) solid transparent; border-radius: var(--base-control-radius); background: transparent; color: var(--base-shell-muted); font: inherit; cursor: pointer; -webkit-app-region: no-drag; }
 .gitapp-titlebar-actions > button:hover:not(:disabled) { background: var(--base-brand-hover); color: var(--base-shell-brand-ink); }
-.gitapp-titlebar-actions > button[aria-expanded='true'] { background: var(--base-shell-brand-selected); color: var(--base-shell-brand-ink); }
+.gitapp-titlebar-actions > button[aria-expanded='true'],
+.gitapp-titlebar-actions > button[aria-current='page'] { background: var(--base-shell-brand-selected); color: var(--base-shell-brand-ink); }
 .gitapp-titlebar .gitapp-titlebar-actions > button:focus-visible { outline-color: var(--base-shell-focus); }
 .gitapp-titlebar-actions > button:disabled { opacity: .45; cursor: default; }
+.has-windows-titlebar .gitapp-titlebar-actions { align-self: center; justify-self: end; gap: 2px; padding: 0 4px 0 0; }
+.has-windows-titlebar .gitapp-titlebar-actions > button { height: 28px; padding: 0 8px; gap: 4px; color: light-dark(rgb(0 0 0 / 72%), rgb(255 255 255 / 78%)); font-size: 13px; }
+.has-windows-titlebar .gitapp-titlebar-actions > button:hover:not(:disabled) { background: light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 10%)); color: inherit; }
+.has-windows-titlebar .gitapp-titlebar-actions > button[aria-expanded='true'],
+.has-windows-titlebar .gitapp-titlebar-actions > button[aria-current='page'] { background: light-dark(rgb(0 0 0 / 13%), rgb(255 255 255 / 16%)); color: inherit; }
+.has-windows-titlebar .gitapp-titlebar .gitapp-titlebar-actions > button:focus-visible { outline: 1px solid light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 55%)); outline-offset: -2px; }
 .gitapp-content-layout { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
 .gitapp-content-layout.has-review {
   --base-workspace-width-before-review: calc(100% - var(--base-review-window-growth, 0px));
   grid-template-columns: minmax(0, min(calc(var(--base-workspace-width-before-review) * var(--base-git-review-main, 0.68) + var(--base-review-window-growth, 0px)), calc(100% - 288px))) 8px minmax(280px, 1fr);
 }
 .gitapp-content-layout > .git-separator-review-main { background: var(--base-shell-bg); }
-.gitapp-code-review { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; gap: 8px; padding: 4px 8px 8px 0; background: var(--base-shell-bg); font: 12px/1.6 system-ui; }
+.gitapp-code-review { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; gap: 8px; padding: 4px 8px 8px 0; background: var(--base-shell-bg); font: 12px/1.6 var(--base-font-family-ui); }
 .gitapp-code-review[hidden] { display: none; }
 .gitapp-code-review > header,
 .gitapp-review-controls,
@@ -148,10 +168,10 @@ body {
 .gitapp-review-report li + li { margin-top: 4px; }
 .gitapp-review-finding { padding: 12px 0; border-top: 1px solid var(--base-shell-line); }
 .gitapp-review-finding > div { display: flex; align-items: baseline; gap: 8px; }
-.gitapp-review-severity { flex-shrink: 0; font-size: 12px; padding: 0 4px; border-radius: 4px; background: #eef1fa; color: #566385; }
+.gitapp-review-severity { flex-shrink: 0; font-size: 12px; padding: 0 4px; border-radius: 4px; background: var(--base-shell-control); color: var(--base-shell-muted); }
 .gitapp-review-severity.is-high { color: var(--base-status-danger-text); background: var(--base-status-danger-bg); }
 .gitapp-review-severity.is-medium { color: var(--base-status-warning-text); background: var(--base-status-warning-bg); }
-.gitapp-review-location { padding: 0; border: 0; background: transparent; color: var(--base-shell-brand-ink); text-align: left; font: 12px/1.6 system-ui; overflow-wrap: anywhere; cursor: pointer; }
+.gitapp-review-location { padding: 0; border: 0; background: transparent; color: var(--base-shell-brand-ink); text-align: left; font: 12px/1.6 var(--base-font-family-ui); overflow-wrap: anywhere; cursor: pointer; }
 .has-native-traffic-lights .gitapp-titlebar-brand { padding-left: 88px; }
 .gitapp-global-search { position: relative; display: flex; align-items: center; gap: var(--base-space-2); min-width: 0; box-sizing: border-box; height: var(--base-control-compact-height); padding: 0 var(--base-space-2); border: var(--base-border-width) solid var(--base-shell-control-line); border-radius: var(--base-control-radius); background: var(--base-shell-control); color: var(--base-shell-muted); -webkit-app-region: no-drag; }
 .gitapp-global-search:focus-within { border-color: var(--base-shell-focus); background: var(--base-shell-panel); box-shadow: 0 0 0 2px var(--base-shell-brand-selected); }
@@ -160,7 +180,7 @@ body {
 .gitapp-global-search > input { flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--base-shell-ink); font: var(--base-type-size-caption)/var(--base-type-line-caption) var(--base-font-family-ui); }
 .gitapp-global-search > input:not(:focus) { text-overflow: ellipsis; }
 .gitapp-global-search > input::placeholder { color: var(--base-shell-muted); opacity: 1; }
-.gitapp-global-search > kbd { flex-shrink: 0; padding: 0 var(--base-space-1); border: 1px solid var(--base-shell-line); border-radius: var(--base-control-radius); background: var(--base-shell-panel); font: 12px/16px system-ui; white-space: nowrap; }
+.gitapp-global-search > kbd { flex-shrink: 0; padding: 0 var(--base-space-1); border: 1px solid var(--base-shell-line); border-radius: var(--base-control-radius); background: var(--base-shell-panel); font: 12px/16px var(--base-font-family-ui); white-space: nowrap; }
 .gitapp-search-popover { position: absolute; top: calc(100% + var(--base-space-1)); inset-inline: 0; padding: var(--base-space-1); border-radius: var(--base-popover-radius); background: var(--base-shell-panel); box-shadow: var(--base-shadow-panel-2); font: var(--base-type-size-caption)/var(--base-type-line-caption) var(--base-font-family-ui); user-select: text; }
 .gitapp-search-popover [role='listbox'] { max-height: min(55vh, 336px); overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .gitapp-search-popover [role='option'] {
@@ -253,12 +273,8 @@ body {
   cursor: default;
 }
 
-.gitapp-activity-rail > :is(.gitapp-rail-update, .gitapp-rail-settings) {
+.gitapp-activity-rail > .gitapp-rail-update {
   margin-block-start: auto;
-}
-
-.gitapp-activity-rail > .gitapp-rail-update + .gitapp-rail-settings {
-  margin-block-start: 0;
 }
 
 .gitapp-activity-rail > .gitapp-rail-update[data-update-available='true'] {
@@ -279,6 +295,16 @@ body {
   overflow: hidden;
   padding: 16px 24px 28px;
   background: var(--base-shell-bg);
+}
+
+.gitapp-shell.gitapp-list-page.macos-ai-app.zeus-shell {
+  display: flex !important;
+  flex-direction: column !important;
+  grid-template-columns: none !important;
+  grid-template-rows: none !important;
+  min-height: 100vh;
+  height: 100vh;
+  max-width: 100vw;
 }
 
 .gitapp-project-page-content {
@@ -340,7 +366,7 @@ body {
   border-radius: 4px;
   background: transparent;
   color: var(--base-shell-ink);
-  font: 12px system-ui;
+  font: 12px var(--base-font-family-ui);
   text-align: start;
   cursor: pointer;
 }
@@ -349,6 +375,11 @@ body {
   outline: none;
   background: var(--base-shell-accent-soft);
   color: var(--base-shell-brand-ink);
+}
+
+.gitapp-project-add-menu > button:focus-visible {
+  outline: 2px solid var(--base-shell-focus);
+  outline-offset: -2px;
 }
 
 .gitapp-project-editor,
@@ -536,6 +567,24 @@ body {
   color: var(--base-shell-muted);
   font-size: 12px;
   text-align: center;
+}
+
+.gitapp-project-empty {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding-bottom: 24px;
+}
+
+.gitapp-project-empty .gitapp-project-list-status {
+  padding-bottom: 8px;
+}
+
+.gitapp-project-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 /*
@@ -927,12 +976,12 @@ body {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  flex: 0 0 24px !important;
-  width: 24px !important;
-  height: 24px !important;
+  flex: 0 0 28px !important;
+  width: 28px !important;
+  height: 28px !important;
   padding: 0 !important;
   border: 0 !important;
-  border-radius: var(--base-radius-mini) !important;
+  border-radius: var(--base-control-radius) !important;
   background: transparent !important;
   color: var(--base-shell-muted) !important;
 }
@@ -1086,7 +1135,7 @@ body {
 }
 
 .gitapp-model-field > :first-child {
-  font-weight: 570;
+  font-weight: 600;
 }
 
 .gitapp-settings-panel.gitapp-model-panel :is(input:not([type='checkbox'], [type='radio']), select) {
@@ -1175,7 +1224,7 @@ body {
 .gitapp-model-account h3 {
   margin: 0;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .gitapp-model-list h3 small {

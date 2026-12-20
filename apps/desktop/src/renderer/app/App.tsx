@@ -22,6 +22,7 @@ import { ApplicationUpdateDialog } from '../features/updates/ApplicationUpdateDi
 import { readAutoFetchPreference, readLanguagePreference, resolveApplicationLanguage, saveAutoFetchPreference, saveLanguagePreference, type LanguagePreference } from '../features/settings/applicationPreferences.js';
 import { ReleaseUpdateButton } from '../features/updates/ReleaseUpdateButton.js';
 import { Button } from '../ui/Button.js';
+import { FormDialog } from '../ui/FormDialog.js';
 import { MenuSurface } from '../ui/MenuSurface.js';
 import { MotionPresence } from '../ui/MotionPresence.js';
 import { ApplicationErrorDialogHost, reportApplicationError, useApplicationErrorDialog } from '../ui/ApplicationErrorDialog.js';
@@ -32,6 +33,7 @@ import { ProjectFolderImport } from '../features/projects/ProjectFolderImport.js
 import { ConnectSshWorkspaceDialog } from '../features/projects/ConnectSshWorkspaceDialog.js';
 import { WorkspaceSearch } from '../features/search/WorkspaceSearch.js';
 import type { GitSearchNavigation, WorkspaceSearchDestination } from '../features/search/workspaceSearchState.js';
+import appIcon from '../../../build/icon.png';
 
 import '../styles/styles.css';
 import '../ui/primitives.css';
@@ -96,15 +98,23 @@ export function App(props: AppProps) {
   const tabList = useRef<HTMLElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const [activeProject, setActiveProject] = useState<ProjectRecord | null>(null);
+  useEffect(() => {
+    document.documentElement.dataset.zeusTheme = 'system';
+  }, []);
   const [projectNavigation, setProjectNavigation] = useState<Partial<Record<string, ProjectNavigation>>>({});
   const [slots, setSlots] = useState<ProjectSlot[]>([]);
   const [gitCommandHost, setGitCommandHost] = useState<HTMLDivElement | null>(null);
   const [showList, setShowList] = useState(false);
+  useEffect(() => {
+    document.title = activeProject && !showList ? `${activeProject.name} — AstraGit` : 'AstraGit';
+  }, [activeProject, showList]);
   const [projectAddMode, setProjectAddMode] = useState<'clone' | 'init' | null>(null);
   const [projectAddMenuOpen, setProjectAddMenuOpen] = useState(false);
   const [sshDialogOpen, setSshDialogOpen] = useState(false);
   const projectAddButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<unknown>(null);
+  const [removingProject, setRemovingProject] = useState<GitAppProject | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
   const [openingLocalProject, setOpeningLocalProject] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openDesktopMenu = window.astraGit?.openDesktopMenu;
@@ -326,10 +336,10 @@ export function App(props: AppProps) {
     }
   };
 
-  const removeProject = async (project: GitAppProject) => {
-    if (!window.confirm(project.ssh
-      ? (zh ? `从列表移除 SSH 工作区「${project.name}」？` : `Remove the SSH workspace "${project.name}" from the list?`)
-      : (zh ? `从列表移除「${project.name}」？不会删除磁盘文件。` : `Remove "${project.name}" from the list? Files on disk are kept.`))) return;
+  const confirmRemoveProject = async () => {
+    const project = removingProject;
+    if (!project) return;
+    setRemoveBusy(true);
     try {
       await props.client.removeProject(project.id);
       const list = await refresh();
@@ -342,8 +352,12 @@ export function App(props: AppProps) {
           setShowList(true);
         }
       }
+      setRemovingProject(null);
     } catch (reason) {
+      setRemovingProject(null);
       setError(reason);
+    } finally {
+      setRemoveBusy(false);
     }
   };
 
@@ -510,26 +524,45 @@ export function App(props: AppProps) {
       <div className={`gitapp-frame${props.customTitlebar ? ' has-native-traffic-lights' : ''}${openDesktopMenu ? ' has-windows-titlebar' : ''}`} style={{ '--base-review-window-growth': `${reviewVisible ? reviewWindowGrowth : 0}px` } as CSSProperties}>
         {!props.embedded && <header className="gitapp-titlebar" aria-label={zh ? '标题栏' : 'Title bar'}>
           <div className="gitapp-titlebar-leading">
-            <strong className="gitapp-titlebar-brand">
-              AstraGit
-              {props.development ? <span className="gitapp-titlebar-development">Development</span> : null}
-            </strong>
-            {openDesktopMenu && <nav className="gitapp-titlebar-menu" aria-label={zh ? '应用菜单' : 'Application menu'}>
-              {desktopMenuSections.map(section => <Button key={section.id} variant="ghost" size="compact"
-                aria-haspopup="menu" aria-expanded={openMenuSection === section.id}
-                onClick={event => showDesktopMenu(section.id, event.currentTarget)}
-                onKeyDown={event => {
-                  if (event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    showDesktopMenu(section.id, event.currentTarget);
-                  }
-                }}>
-                {zh ? section.zh : section.en}
-              </Button>)}
-            </nav>}
+            {openDesktopMenu ? (
+              <>
+                <img className="gitapp-titlebar-app-icon" src={appIcon} alt="" aria-hidden="true" draggable={false} />
+                {props.development ? <span className="gitapp-titlebar-development">Development</span> : null}
+                <nav className="gitapp-titlebar-menu" aria-label={zh ? '应用菜单' : 'Application menu'}>
+                  {desktopMenuSections.map(section => (
+                    <button key={section.id} type="button" className="gitapp-titlebar-menu-item"
+                      aria-haspopup="menu" aria-expanded={openMenuSection === section.id}
+                      onClick={event => showDesktopMenu(section.id, event.currentTarget)}
+                      onKeyDown={event => {
+                        if (event.key === 'ArrowDown') {
+                          event.preventDefault();
+                          showDesktopMenu(section.id, event.currentTarget);
+                        }
+                      }}>
+                      {zh ? section.zh : section.en}
+                    </button>
+                  ))}
+                </nav>
+              </>
+            ) : (
+              <>
+                <strong className="gitapp-titlebar-brand">
+                  AstraGit
+                  {props.development ? <span className="gitapp-titlebar-development">Development</span> : null}
+                </strong>
+                {activeProject && !showList ? (
+                  <span className="gitapp-titlebar-title" title={projectAddress(activeProject)}>{activeProject.name}</span>
+                ) : null}
+              </>
+            )}
           </div>
           <WorkspaceSearch projects={sortedProjects} activeProjectId={activeProjectId} zh={zh} mac={props.customTitlebar === true} disabled={sourceBatchBusy || repositorySetup.busy} onOpenProject={projectId => navigateSearch({ kind: 'project', projectId })} />
-          <div className="gitapp-titlebar-actions">{reviewAction}</div>
+          <div className="gitapp-titlebar-actions">
+            {reviewAction}
+            {!props.embedded ? <button type="button" aria-label={zh ? '设置' : 'Settings'} title={zh ? '设置' : 'Settings'} aria-current={settingsOpen ? 'page' : undefined} onClick={() => { if (settingsOpen) setSettingsOpen(false); else openSettings(); }}>
+              <GearSix size={20} aria-hidden="true" /><span>{zh ? '设置' : 'Settings'}</span>
+            </button> : null}
+          </div>
         </header>}
       <div className="gitapp-layout">
         <nav className="gitapp-activity-rail" aria-label={zh ? '应用操作栏' : 'Application actions'}>
@@ -540,14 +573,12 @@ export function App(props: AppProps) {
             <GitBranch size={20} aria-hidden="true" />
           </button>
           {!props.embedded && <ReleaseUpdateButton zh={zh} update={applicationUpdates} open={updateDialogOpen} onInspect={inspectUpdate} />}
-          {props.embedded ? reviewAction : <button type="button" className="gitapp-rail-settings" aria-label={zh ? '设置' : 'Settings'} title={zh ? '设置' : 'Settings'} aria-current={settingsOpen ? 'page' : undefined} onClick={() => { if (settingsOpen) setSettingsOpen(false); else openSettings(); }}>
-            <GearSix size={20} aria-hidden="true" />
-          </button>}
+          {props.embedded ? reviewAction : null}
         </nav>
       <div ref={contentLayout} className={`gitapp-content-layout${reviewVisible ? ' has-review' : ''}`}>
       <div className="gitapp-workspace-pane" hidden={settingsOpen}>
       {inWorkbench && activeProject ? (
-        <div className="gitapp-shell gitapp-shell--workbench macos-ai-app zeus-shell theme-light">
+        <div className="gitapp-shell gitapp-shell--workbench macos-ai-app zeus-shell theme-system">
           <div className="gitapp-workbench-header">
             {!props.embedded && <header className="gitapp-tabbar" aria-label={zh ? '项目页签' : 'Project tabs'}>
               <nav ref={tabList} className="gitapp-tabbar-slots" aria-label={zh ? '已打开的项目' : 'Open projects'}>
@@ -688,7 +719,21 @@ export function App(props: AppProps) {
           projects={projects === null ? null : sortedProjects}
           zh={zh}
           onOpen={openProject}
-          onRemove={removeProject}
+          onRemove={project => setRemovingProject(project)}
+          emptyState={!props.embedded ? (
+            <div className="gitapp-project-empty-actions">
+              <Button size="compact" variant="primary" busy={openingLocalProject} onClick={() => void openLocalProject()}>
+                <FolderOpen size={16} aria-hidden="true" />
+                {zh ? '打开本地项目' : 'Open local project'}
+              </Button>
+              <Button size="compact" onClick={() => { setProjectAddMenuOpen(false); setProjectAddMode('clone'); }}>
+                {zh ? '克隆仓库' : 'Clone repository'}
+              </Button>
+              <Button size="compact" onClick={() => { setProjectAddMenuOpen(false); setProjectAddMode('init'); }}>
+                {zh ? '初始化仓库' : 'Initialize repository'}
+              </Button>
+            </div>
+          ) : undefined}
           actions={<>
             {activeProject ? (
               <Button size="compact" onClick={() => { setProjectAddMenuOpen(false); setShowList(false); }}>
@@ -745,6 +790,20 @@ export function App(props: AppProps) {
       </div>
       </div>
       </div>
+      {removingProject ? (
+        <FormDialog
+          title={zh ? '移除项目' : 'Remove project'}
+          description={removingProject.ssh
+            ? (zh ? `从列表移除 SSH 工作区「${removingProject.name}」？` : `Remove the SSH workspace "${removingProject.name}" from the list?`)
+            : (zh ? `从列表移除「${removingProject.name}」？磁盘上的文件不会被删除。` : `Remove "${removingProject.name}" from the list? Files on disk are kept.`)}
+          zh={zh}
+          danger
+          busy={removeBusy}
+          submitLabel={zh ? '移除项目' : 'Remove project'}
+          onClose={() => { if (!removeBusy) setRemovingProject(null); }}
+          onSubmit={event => { event.preventDefault(); void confirmRemoveProject(); }}
+        />
+      ) : null}
       {sshDialogOpen ? <ConnectSshWorkspaceDialog client={props.client} zh={zh} onClose={() => setSshDialogOpen(false)}
         onConnected={project => { setSshDialogOpen(false); void refresh().then(() => openProject(project)); }} /> : null}
       <MotionPresence>{updateDialogOpen ? <ApplicationUpdateDialog zh={zh} update={applicationUpdates} disabled={updateDisabled} onDismiss={() => setUpdateDialogOpen(false)} /> : null}</MotionPresence>

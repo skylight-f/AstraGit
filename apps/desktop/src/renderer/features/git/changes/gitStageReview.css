@@ -1,4 +1,4 @@
-.git-stage-review { display:flex; flex-direction:column; gap:12px; width:min(720px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); overflow:auto; scrollbar-gutter:stable; padding:20px; border:1px solid var(--base-product-line); border-radius:12px; background:var(--base-control-bg,#fff); color:var(--base-product-text); font-size:12px; box-shadow:0 20px 70px #18203b33; }
+.git-stage-review { display:flex; flex-direction:column; gap:12px; width:min(720px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); overflow:auto; scrollbar-gutter:stable; padding:20px; border:1px solid var(--base-product-line); border-radius:12px; background:var(--base-product-panel); color:var(--base-product-text); font-size:12px; box-shadow:var(--base-theme-modal-shadow, var(--base-shadow-panel-3)); }
 .git-stage-review>header,.git-stage-review>footer { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .git-stage-review p { margin:0; line-height:1.65; overflow-wrap:anywhere; }
 .git-stage-review small { color:var(--base-product-muted); line-height:1.6; }
@@ -12,4 +12,4 @@
 .git-stage-review .git-stage-check { display:flex; align-items:flex-start; gap:8px; }
 .git-stage-check input { flex:0 0 auto; accent-color:var(--base-control-accent); }
 .git-stage-review summary { cursor:pointer; }
-.git-stage-review>footer { justify-content:flex-end; position:sticky; bottom:-20px; background:var(--base-control-bg,#fff); padding-block:12px; }
+.git-stage-review>footer { justify-content:flex-end; position:sticky; bottom:-20px; background:var(--base-product-panel); padding-block:12px; }

@@ -62,7 +62,7 @@
 .macos-ai-app .automations-header h1 {
   margin: 0;
   font-size: 24px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.02em;
 }
@@ -277,7 +277,7 @@
 .macos-ai-app .automation-form-section legend {
   padding: 0 0 12px;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .automation-form-field {
@@ -1093,7 +1093,7 @@ a {
   box-shadow: none;
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -1105,7 +1105,7 @@ a {
 .macos-ai-app .codex-usage-local-tab-list > button[aria-selected='true'] {
   border-block-end-color: var(--base-product-accent);
   color: var(--base-product-text);
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app .codex-usage-local-tab-list > button:focus-visible {
@@ -1173,7 +1173,7 @@ a {
 .macos-ai-app .codex-usage-metric-grid dd {
   color: var(--base-product-text);
   font-size: 16px;
-  font-weight: 640;
+  font-weight: 600;
 }
 
 .macos-ai-app .codex-usage-filters {
@@ -1248,7 +1248,7 @@ a {
 
 .macos-ai-app .codex-usage-calendar-card-title > strong {
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -1451,7 +1451,7 @@ a {
 
 .macos-ai-app .codex-usage-quota-panel > header strong {
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .codex-usage-quota-panel > header small {
@@ -1782,7 +1782,7 @@ a {
   color: var(--base-brand-text);
   display: inline-flex;
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 700;
   justify-content: center;
 }
 
@@ -2362,7 +2362,7 @@ a {
 .macos-ai-app .task-board-column-collapse > span:nth-child(2) {
   overflow: hidden;
   flex: 1;
-  font-weight: 650;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2560,7 +2560,7 @@ a {
   padding: 4px 4px;
   border: 0;
   background: transparent;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.35;
   text-align: start;
   overflow-wrap: anywhere;
@@ -2760,7 +2760,7 @@ a {
 
 .macos-ai-app .task-board-settings-content legend {
   padding: 0 4px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-board-settings-content fieldset > label:not(.task-board-setting-check) {
@@ -2961,7 +2961,7 @@ a {
 .project-workspace-mode-toolbar button.is-active {
   border-bottom-color: var(--base-control-accent, var(--base-brand-primary));
   color: var(--base-product-text);
-  font-weight: 650;
+  font-weight: 600;
 }
 .project-workspace-mode-toolbar button:focus-visible {
   box-shadow: inset var(--base-control-focus);
@@ -3098,7 +3098,7 @@ a {
   border-radius: 8px;
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   margin-block-start: 4px;
   min-block-size: 24px;
   padding-inline: 8px;
@@ -3192,7 +3192,7 @@ a {
 }
 .project-git-branch-trigger > span {
   font-size: 12px;
-  font-weight: 640;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3323,7 +3323,7 @@ a {
 .project-git-branch-group > strong {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: 0.03em;
   padding: 8px 8px 4px;
   text-transform: uppercase;
@@ -3397,7 +3397,7 @@ a {
 .project-git-tabs > button.is-active {
   border-bottom-color: var(--base-control-accent, var(--base-brand-primary));
   color: var(--base-product-text);
-  font-weight: 650;
+  font-weight: 600;
 }
 .project-git-tabs > button span {
   background: var(--base-product-panel-muted);
@@ -4341,7 +4341,7 @@ a {
 .project-git-update-strategies legend,
 .project-git-update-repositories > strong {
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   padding: 0 0 4px;
 }
 .project-git-update-strategies > label {
@@ -4464,7 +4464,7 @@ a {
   color: var(--base-brand-text);
 }
 .project-git-remote-checkout-modes > button[aria-selected='true'] {
-  font-weight: 650;
+  font-weight: 600;
 }
 .project-git-remote-checkout-modes > button:disabled {
   opacity: 0.42;
@@ -4623,7 +4623,7 @@ a {
 }
 .project-git-branch-tree > span {
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   padding-top: 8px;
 }
 .project-git-branch-tree > button {
@@ -4745,7 +4745,7 @@ a {
 }
 .project-git-commit-subject strong {
   font-size: 12px;
-  font-weight: 610;
+  font-weight: 600;
 }
 .project-git-commit-subject small {
   font-size: 12px;
@@ -4848,7 +4848,7 @@ a {
 }
 .project-git-change-group-title {
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   padding: 8px 8px 4px 16px;
 }
 .project-git-change-directory-tree {
@@ -5586,7 +5586,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 .macos-ai-app .model-definition-identity strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 20px;
 }
 
@@ -5658,7 +5658,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   margin: 0;
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   line-height: 16px;
   overflow-wrap: anywhere;
 }
@@ -5720,7 +5720,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   margin: 0;
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   line-height: 16px;
   overflow-wrap: anywhere;
 }
@@ -5966,7 +5966,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 
 .macos-ai-app .project-model-choice-name strong {
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   line-height: 1.4;
 }
 
@@ -6514,7 +6514,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   box-shadow: none;
   cursor: pointer;
   display: inline-flex;
-  font-weight: 580;
+  font-weight: 600;
   gap: var(--base-space-2);
   justify-content: center;
   line-height: 1;
@@ -6920,7 +6920,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 .macos-ai-app .project-repository-main strong {
   color: var(--base-product-text);
   font-size: 16px;
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app .project-repository-main span {
@@ -6972,7 +6972,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 .macos-ai-app .task-filter-control-copy strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app .task-filter-control-copy small {
@@ -7149,7 +7149,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   color: var(--base-product-muted);
   flex: 0 0 auto;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: 0;
   line-height: 1.35;
   padding: 0;
@@ -7427,7 +7427,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   color: var(--base-product-text);
   display: grid;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr) minmax(220px, 360px);
 }
@@ -7527,7 +7527,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   color: var(--base-product-text);
   display: grid;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr) minmax(220px, 360px);
 }
@@ -7787,7 +7787,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   color: var(--base-product-text);
   display: grid;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr) minmax(220px, 360px);
 }
@@ -7956,7 +7956,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 .macos-ai-app .runtime-capability-state-row > strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 700;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -8040,7 +8040,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   background: var(--base-product-accent-soft);
   border-color: oklch(77% 0.055 252);
   color: oklch(42% 0.14 252);
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app .runtime-session-secondary-command-rail button {
@@ -8085,7 +8085,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 .macos-ai-app .runtime-session-filter-copy strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 700;
 }
 
 .macos-ai-app .runtime-session-filter-copy small {
@@ -8134,7 +8134,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 
 .macos-ai-app .runtime-session-compose-copy strong {
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 700;
 }
 
 .macos-ai-app .runtime-session-compose-copy small {
@@ -8198,7 +8198,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   background: oklch(98.8% 0.012 24);
   border-color: var(--base-product-danger-line);
   color: oklch(42% 0.14 24);
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app .runtime-generic-shell-row-list {
@@ -8227,7 +8227,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   color: var(--base-product-text);
   display: grid;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr) minmax(220px, 360px);
 }
@@ -8361,7 +8361,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   color: var(--base-product-text);
   display: grid;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr) minmax(200px, 1fr);
 }
@@ -8375,7 +8375,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 
 .macos-ai-app .runtime-log-search-copy strong {
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 700;
 }
 
 .macos-ai-app .runtime-log-search-copy small {
@@ -8612,7 +8612,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 .macos-ai-app .settings-archived-conversation-copy > strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .macos-ai-app .settings-archived-conversation-copy > small {
@@ -8669,7 +8669,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 .macos-ai-app .settings-state-row > strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 700;
 }
 
 .macos-ai-app .settings-state-row > :where(span, em) {
@@ -8721,7 +8721,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 .macos-ai-app .settings-sensitive-field > span {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 /* 2026-06-18 Runtime 高级参数双字段行最终覆盖：Shell 路径与终端环境变量在同一设置行里形成明确字段矩阵，不再使用堆叠字段壳层。 */
@@ -8773,7 +8773,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
   color: var(--base-settings-action-meta-text);
   display: inline-flex;
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   line-height: 1;
   padding: 4px 8px;
 }
@@ -9055,7 +9055,7 @@ body[data-surface='project-git-diff'] .macos-ai-app.zeus-shell.project-git-diff-
 .macos-ai-app .project-archive-copy strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -9446,7 +9446,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   border-radius: 1000px;
   color: var(--base-crash-status-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   justify-self: start;
   padding: 4px 8px;
 }
@@ -9490,7 +9490,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   cursor: pointer;
   font: inherit;
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   min-block-size: 28px;
   padding: 0 12px;
 }
@@ -10003,7 +10003,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   border-radius: 8px;
   display: grid;
   font-size: 16px;
-  font-weight: 540;
+  font-weight: 500;
   gap: 12px;
   grid-template-columns: 24px minmax(0, 1fr);
   inline-size: 100%;
@@ -10069,7 +10069,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   color: var(--base-product-text);
   display: grid;
   font-size: 16px;
-  font-weight: 540;
+  font-weight: 500;
   gap: 12px;
   grid-template-columns: 24px minmax(0, 1fr);
   inline-size: 100%;
@@ -10188,7 +10188,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   color: var(--base-product-muted);
   display: grid;
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
   grid-template-columns: minmax(0, 1fr) auto;
   letter-spacing: 0;
   margin-block: 0 4px;
@@ -10270,7 +10270,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 .macos-ai-app.zeus-shell .project-first-sidebar .codex-source-list-quick-actions .project-quick-action {
   border-radius: 8px;
   font-size: 16px;
-  font-weight: 540;
+  font-weight: 500;
   gap: 12px;
   grid-template-columns: 24px minmax(0, 1fr);
   min-block-size: 28px;
@@ -10330,7 +10330,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   display: grid;
   font: inherit;
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   gap: 8px;
   grid-template-columns: 24px minmax(0, 1fr);
   inline-size: 100%;
@@ -10397,7 +10397,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   color: var(--base-product-text);
   display: grid;
   font-size: 16px;
-  font-weight: 560;
+  font-weight: 600;
   gap: 12px;
   grid-template-columns: 24px minmax(0, 1fr);
   inline-size: 100%;
@@ -10880,7 +10880,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   background: var(--base-control-danger-bg);
   border-color: var(--base-control-danger-line);
   color: var(--base-control-danger-text);
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app
@@ -11005,7 +11005,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   color: var(--base-settings-tab-text);
   display: flex;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 8px;
 }
 
@@ -11116,7 +11116,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   color: var(--base-product-text);
   display: grid;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 8px;
   grid-template-columns: minmax(0, 1fr) 16px;
   inline-size: 100%;
@@ -11324,7 +11324,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   box-shadow: none;
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   min-block-size: 24px;
   min-inline-size: 0;
   padding: 0;
@@ -11333,7 +11333,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 .macos-ai-app .zeus-select-search-width-measure {
   color: transparent;
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   inset: 0 auto auto 0;
   letter-spacing: inherit;
   pointer-events: none;
@@ -11436,7 +11436,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 .macos-ai-app .zeus-select-option-check {
   color: var(--base-select-check);
   font-size: 16px;
-  font-weight: 720;
+  font-weight: 700;
   justify-self: end;
   opacity: 0;
 }
@@ -11492,7 +11492,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   box-shadow: none;
   color: var(--base-action-rail-button-text);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   min-block-size: 24px;
   padding: 0 8px;
 }
@@ -11513,7 +11513,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   background: var(--base-control-danger-bg);
   border-color: var(--base-control-danger-line);
   color: var(--base-control-danger-text);
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app :where(.runtime-session-stop-action, .runtime-session-orphan-stop-action):hover:not(:disabled):not([aria-disabled='true']),
@@ -11544,7 +11544,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   box-shadow: none;
   color: var(--base-row-action-button-text);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   min-block-size: 24px;
   padding: 0 8px;
 }
@@ -11566,7 +11566,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   border: 0;
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 580;
+  font-weight: 600;
 }
 
 .macos-ai-app :where(.runtime-session-filter-grid) {
@@ -11582,7 +11582,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   box-shadow: none;
   color: var(--base-toolbar-action-button-text);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   min-block-size: 24px;
   padding: 0 8px;
 }
@@ -11591,7 +11591,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   background: var(--base-product-accent-soft);
   border-color: var(--base-toolbar-action-line);
   color: var(--base-segment-selected-text);
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app :where(.runtime-session-filter-grid) button:hover:not(:disabled):not([aria-disabled='true']),
@@ -11657,7 +11657,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 .macos-ai-app .settings-switch-copy > strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
@@ -11861,14 +11861,14 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 .macos-ai-app .zeus-mode-rail-item small {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .macos-ai-app .zeus-mode-rail-item strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   max-inline-size: min(180px, 48vw);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -12342,7 +12342,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 
 .macos-ai-app.zeus-shell .project-first-sidebar .codex-source-list-quick-actions .project-quick-action {
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 500;
   grid-template-columns: 24px minmax(0, 1fr);
   min-block-size: 28px;
   padding: 0;
@@ -12361,7 +12361,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 .macos-ai-app.zeus-shell .project-first-sidebar .project-sidebar-heading {
   color: var(--base-product-subtle);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   margin-block: 0 4px;
   min-block-size: 24px;
   padding-inline: 0;
@@ -12379,7 +12379,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 
 .macos-ai-app.zeus-shell .project-first-sidebar .project-global-settings button {
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 500;
   grid-template-columns: 24px minmax(0, 1fr);
   min-block-size: 28px;
   padding: 0;
@@ -12419,7 +12419,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 
 .macos-ai-app .project-more-popover button {
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   min-block-size: 24px;
   padding-inline: 8px;
 }
@@ -12466,7 +12466,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   color: var(--base-product-muted);
   display: grid;
   font-size: 16px;
-  font-weight: 620;
+  font-weight: 600;
   inline-size: 24px;
   justify-items: center;
 }
@@ -12487,7 +12487,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 .macos-ai-app .zeus-object-toolbar-copy > strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 640;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -12502,7 +12502,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   display: inline-flex;
   flex-wrap: wrap;
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   gap: 4px;
   justify-self: end;
   max-inline-size: min(42vw, 360px);
@@ -12525,7 +12525,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   border-radius: 0;
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   line-height: 1.35;
   padding: 0;
 }
@@ -12685,7 +12685,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 
 .macos-ai-app .zeus-mode-rail-item strong {
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -13122,7 +13122,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 .macos-ai-app .task-table-context-meta {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -13137,7 +13137,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   color: white;
   display: inline-flex;
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   gap: 8px;
   justify-content: center;
   min-block-size: 32px;
@@ -13163,7 +13163,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   color: var(--base-product-muted);
   display: inline-flex;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   gap: 4px;
   justify-content: center;
   min-block-size: var(--base-control-height);
@@ -13174,13 +13174,13 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 
 .macos-ai-app .task-table-field-settings-icon {
   font-size: 16px;
-  font-weight: 720;
+  font-weight: 700;
   line-height: 1;
 }
 
 .macos-ai-app .task-table-field-settings-label {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -13259,7 +13259,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
 .macos-ai-app .task-table-required-reason {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 500;
   line-height: 12px;
 }
 
@@ -13379,7 +13379,7 @@ html[data-zeus-theme='dark'] .startup-failure-shell {
   color: var(--base-product-muted);
   display: inline-flex;
   font-size: 12px;
-  font-weight: 580;
+  font-weight: 600;
   gap: 8px;
   inset-block-start: 44px;
   inset-inline-start: 50%;
@@ -13543,7 +13543,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   white-space: nowrap;
   color: var(--base-task-status-tone-text);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-type-chip {
@@ -13675,7 +13675,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 
 .macos-ai-app .task-table-bulk-count {
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -13686,7 +13686,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   border-radius: var(--base-control-radius);
   display: inline-flex;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   justify-content: center;
   min-block-size: 28px;
   padding: 0 12px;
@@ -13906,14 +13906,14 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-detail-action-copy small {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   line-height: 16px;
 }
 
 .macos-ai-app .task-detail-pane-title strong {
   color: var(--base-product-text);
   font-size: 20px;
-  font-weight: 680;
+  font-weight: 700;
   line-height: 24px;
   overflow-wrap: anywhere;
 }
@@ -13926,7 +13926,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   color: var(--base-product-text-subtle);
   display: inline-flex;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   min-block-size: 28px;
   padding: 0 12px;
   white-space: nowrap;
@@ -13969,7 +13969,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-detail-summary-row strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 16px;
   min-inline-size: 0;
   overflow: hidden;
@@ -13993,7 +13993,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-detail-section-heading strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app .task-detail-request-text,
@@ -14040,7 +14040,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-detail-event-row strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 640;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -14069,7 +14069,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-detail-action-copy strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app .task-detail-action-copy small {
@@ -14088,7 +14088,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   background: var(--base-product-accent);
   border-color: color-mix(in oklch, var(--base-product-accent) 86%, black);
   color: white;
-  font-weight: 680;
+  font-weight: 700;
 }
 
 /* 2026-06-25 Task 6：任务详情栏 identity 与 AI facts。事实区只展示任务编码、AI CLI、Runtime 会话、命令状态、上下文来源和更新时间，不把 raw projectId/taskId 当主视觉。 */
@@ -14183,7 +14183,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-detail-evidence-row strong small {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 600;
   line-height: 16px;
 }
 
@@ -14356,7 +14356,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   display: inline-flex;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  font-weight: 680;
+  font-weight: 700;
   justify-content: center;
   min-block-size: 24px;
   min-inline-size: 24px;
@@ -14378,7 +14378,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-list-empty-row.task-empty-state .project-inline-recovery-copy > strong {
   color: var(--base-product-text);
   font-size: 16px;
-  font-weight: 690;
+  font-weight: 700;
   line-height: 20px;
 }
 
@@ -14428,14 +14428,14 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-table-field-settings-heading strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 690;
+  font-weight: 700;
   line-height: 16px;
 }
 
 .macos-ai-app .task-table-field-settings-heading small {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 500;
   line-height: 16px;
 }
 
@@ -14493,7 +14493,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   color: var(--base-product-muted);
   display: inline-flex;
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   justify-content: center;
   min-block-size: 28px;
   min-inline-size: 28px;
@@ -14640,7 +14640,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   display: inline-flex;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  font-weight: 760;
+  font-weight: 700;
   grid-area: mark;
   justify-content: center;
   min-block-size: 32px;
@@ -14664,7 +14664,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-list-empty-row.task-empty-state .task-empty-state-copy > strong {
   color: var(--base-product-text);
   font-size: 16px;
-  font-weight: 720;
+  font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 20px;
 }
@@ -14691,7 +14691,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   color: white;
   display: inline-flex;
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 700;
   justify-content: center;
   min-block-size: 36px;
   padding: 0 16px;
@@ -14736,7 +14736,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-empty-state-outcome-grid strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   line-height: 16px;
 }
 
@@ -15619,7 +15619,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-push-layout-block > header > strong {
   color: var(--base-product-text);
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 24px;
 }
 
@@ -15631,7 +15631,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 .macos-ai-app .task-push-layout-field > strong {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   line-height: 20px;
 }
 
@@ -15851,7 +15851,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   background: color-mix(in srgb, var(--base-accent-primary, #4c6fff) 9%, var(--base-product-panel));
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 16px;
 }
 
@@ -16317,7 +16317,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 .macos-ai-app .task-git-delivery-stepbar span.is-current {
   background: var(--base-control-bg);
   color: var(--base-product-text);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-git-delivery-stepbar span.is-done {
@@ -17498,7 +17498,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   min-inline-size: 0;
   font-size: 16px;
   line-height: 20px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-create-field span {
@@ -17514,7 +17514,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   padding: 0 12px;
   font: inherit;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--base-product-text);
   background: var(--base-control-bg);
 }
@@ -17706,7 +17706,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 .macos-ai-app .task-create-attachments-heading strong {
   font-size: 12px;
   line-height: 16px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-create-attachments-heading small,
@@ -17725,7 +17725,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   color: var(--base-product-text);
   font: inherit;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-create-attachment-picker {
@@ -17882,7 +17882,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   overflow: hidden;
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -17900,7 +17900,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   overflow: hidden;
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 480;
+  font-weight: 500;
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -18080,7 +18080,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   text-align: center;
   font-size: 8px;
   line-height: 12px;
-  font-weight: 720;
+  font-weight: 700;
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
 }
@@ -18102,7 +18102,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 .macos-ai-app .task-attachment-copy strong {
   font-size: 12px;
   line-height: 12px;
-  font-weight: 650;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -18130,7 +18130,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   color: var(--base-product-text);
   font: inherit;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   padding: 0;
 }
 
@@ -18193,7 +18193,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 .macos-ai-app .task-attachment-zoom-header strong {
   font-size: 12px;
   line-height: 20px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-attachment-zoom-header small,
@@ -18268,7 +18268,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   color: var(--base-product-text);
   font: inherit;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-attachment-preview-retry:hover:not(:disabled):not([aria-disabled='true']) {
@@ -18481,7 +18481,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   color: var(--base-product-muted);
   display: inline-flex;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   justify-content: center;
   min-block-size: 24px;
   padding: 0 8px;
@@ -18531,7 +18531,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   display: inline-flex;
   font: inherit;
   font-size: 12px;
-  font-weight: 690;
+  font-weight: 700;
   justify-content: center;
   line-height: 16px;
   min-block-size: 24px;
@@ -18632,7 +18632,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 
 .macos-ai-app .task-table-view-more-panel .task-table-more-menu-action > span {
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   line-height: 16px;
 }
 
@@ -18646,7 +18646,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 .macos-ai-app .task-view-control-caption {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 16px;
 }
 
@@ -18669,7 +18669,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 
 .macos-ai-app .task-table-status-line strong {
   color: var(--base-product-text);
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app :where(.task-table-updatedAt-cell, .task-table-createdAt-cell) {
@@ -18770,7 +18770,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   display: inline-flex;
   font: inherit;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   justify-content: center;
   min-block-size: 32px;
   padding: 0 12px;
@@ -18806,7 +18806,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 .macos-ai-app .task-list-state-copy strong {
   color: var(--base-product-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   line-height: 16px;
 }
 
@@ -18853,7 +18853,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   color: var(--base-danger-text);
   display: inline-flex;
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 700;
   justify-content: center;
   min-block-size: 28px;
   min-inline-size: 28px;
@@ -18874,7 +18874,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   display: inline-flex;
   font: inherit;
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
   justify-content: center;
   min-block-size: 32px;
   padding: 0 12px;
@@ -19177,7 +19177,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 .macos-ai-app .task-status-config-scope > span {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-status-config-editor {
@@ -19652,7 +19652,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 
 .macos-ai-app .task-detail-pane-title .task-inline-edit-trigger strong {
   font-size: 20px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.5;
   white-space: normal;
 }
@@ -19822,7 +19822,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 
 .macos-ai-app .task-detail-pane-title .task-inline-edit-control {
   font-size: 20px;
-  font-weight: 680;
+  font-weight: 700;
   line-height: 24px;
 }
 
@@ -20116,7 +20116,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 
 .macos-ai-app .task-detail-conversation-row strong {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-detail-conversation-row small,
@@ -20337,7 +20337,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   color: var(--base-product-text);
   display: grid;
   font-size: 12px;
-  font-weight: 450;
+  font-weight: 400;
   gap: 12px;
   grid-template-columns: 20px minmax(0, 1fr);
   line-height: 20px;
@@ -20422,7 +20422,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
 
 .macos-ai-app .project-rename-dialog-header strong {
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 20px;
 }
 
@@ -20481,7 +20481,7 @@ body[data-surface='task-git-delivery'] .task-git-merge-header :where(button, inp
   display: inline-flex;
   font: inherit;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   justify-content: center;
   min-block-size: 32px;
   padding: 0 12px;
@@ -21414,7 +21414,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
 
 .macos-ai-app .release-update-dialog-content header strong {
   font-size: 16px;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.012em;
   line-height: 24px;
 }
@@ -21681,7 +21681,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
   border-radius: 0;
   background: transparent;
   color: var(--base-control-muted-text);
-  font-weight: 560;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-board-command-actions {
@@ -21755,7 +21755,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
 .macos-ai-app .task-board-column-collapse > span:nth-child(2) {
   color: var(--base-control-text);
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app .task-board-column-collapse small {
@@ -21886,7 +21886,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
   padding: 4px 28px 4px 1px;
   color: var(--base-control-text);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.38;
   text-align: start;
 }
@@ -21966,7 +21966,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
 
 .macos-ai-app .task-board-card-property-priority {
   order: -1;
-  font-weight: 680;
+  font-weight: 700;
 }
 
 .macos-ai-app .task-board-move-menu {
@@ -22252,7 +22252,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
 
 .macos-ai-app .task-board-column-collapse > span:nth-child(2) {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-board-column-collapse small {
@@ -22260,7 +22260,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
   border-radius: 0;
   background: transparent;
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 500;
 }
 
 .macos-ai-app .task-board-group-dot {
@@ -22336,7 +22336,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
   min-block-size: 28px;
   padding: 1px 52px 1px 0;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.4;
 }
 
@@ -22354,7 +22354,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
   color: var(--base-control-muted-text);
   background: transparent;
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 500;
 }
 
 .macos-ai-app .task-board-card-property.is-toned {
@@ -22416,7 +22416,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
 .macos-ai-app .task-board-empty strong {
   color: var(--base-control-text);
   font-size: 16px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-board-empty small {
@@ -22450,7 +22450,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
   background: transparent;
   font: inherit;
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-board-settings-sections button[aria-pressed='true'] {
@@ -22478,7 +22478,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
 
 .macos-ai-app .task-board-settings-dialog > header strong {
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-board-settings-dialog > header small {
@@ -22511,7 +22511,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
   border-block-end: 0;
   color: var(--base-control-text);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .task-board-settings-content fieldset[hidden] {
@@ -23318,7 +23318,7 @@ html[data-zeus-theme='dark'] body > .macos-ai-app .native-switch-input {
 .macos-ai-app .zentao-sync-field > span {
   color: var(--base-product-muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .macos-ai-app .zentao-sync-field :where(select, input) {

@@ -62,7 +62,7 @@
   color: var(--base-product-muted);
   font-size: 12px;
 }
-.project-git-diff-side-head strong { flex: none; font-weight: 620; }
+.project-git-diff-side-head strong { flex: none; font-weight: 600; }
 .project-git-diff-side-head code {
   min-inline-size: 0;
   overflow: hidden;
