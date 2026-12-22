@@ -22,14 +22,6 @@ jobs:
             echo '::error::发布必须同步 skylight-f/homebrew-tap。请在 AstraGit 的 Actions Secrets 中配置 HOMEBREW_TAP_TOKEN，并授予目标 Tap 仓库 Contents 读写权限。'
             exit 1
           fi
-      - name: 检查 Astra 同步通知凭据
-        env:
-          ASTRA_DISPATCH_TOKEN: ${{ secrets.ASTRA_DISPATCH_TOKEN }}
-        run: |
-          if [ -z "$ASTRA_DISPATCH_TOKEN" ]; then
-            echo '::error::发布后需通知 Astra 同步宿主依赖。请在 AstraGit 的 Actions Secrets 中配置 ASTRA_DISPATCH_TOKEN，并授予 skylight-f/Astra 仓库 Contents 读写权限。'
-            exit 1
-          fi
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -243,7 +235,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:plugin
-      - run: python3 scripts/package-workbench.py
+      - run: pnpm --filter "@astragit/git-server..." -r build
+      - run: node scripts/package-workbench.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: release-workbench
@@ -282,12 +275,5 @@ jobs:
         env:
           REQUIRE_APPLE_DISTRIBUTION: ${{ vars.REQUIRE_APPLE_DISTRIBUTION }}
         run: node scripts/publish-release.mjs
-      - name: 通知 Astra 同步宿主依赖
-        env:
-          GH_TOKEN: ${{ secrets.ASTRA_DISPATCH_TOKEN }}
-        run: |
-          gh api repos/skylight-f/Astra/dispatches \
-            -f event_type=astragit-release \
-            -f "client_payload[tag]=$RELEASE_TAG"
       - name: 同步 Homebrew Cask
         run: node scripts/sync-homebrew-tap.mjs .tmp/homebrew-tap

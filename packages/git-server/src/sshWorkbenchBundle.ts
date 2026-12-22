@@ -41,7 +41,8 @@ async function createBundle() {
   }
 
   await addPackage(await realpath(serverDirectory), 'node_modules/@astragit/git-server', new Map());
-  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  const runtime = process as NodeJS.Process & { astraGitResources?: string; resourcesPath?: string };
+  const resourcesPath = runtime.astraGitResources ?? runtime.resourcesPath;
   const bundledFlow = resourcesPath ? join(resourcesPath, 'git-flow-avh') : undefined;
   const flow = bundledFlow && await readdir(bundledFlow).catch(() => null)
     ? bundledFlow : fileURLToPath(new URL('../../../vendor/git-flow-avh/', import.meta.url));

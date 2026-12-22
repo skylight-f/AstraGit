@@ -66,7 +66,7 @@ macOS 首次启动会在 `.tmp/development-runtime` 准备独立的 **AstraGit D
 
 ## Astra 工作台插件
 
-`pnpm build:plugin` 生成 API v2 的工作台。安装入口为 Astra 桌面版「扩展管理 → 插件市场 → 浏览预览插件」。项目 Git 打开与桌面版相同的工作台，包含分支、项目提交、暂存与未暂存、代码评审和设置。项目由宿主选择，应用更新通过宿主市场完成。插件不接收访问令牌，不直接连接本机服务。
+`pnpm build:plugin` 生成 API v2 的工作台。安装入口为 Astra 桌面版「扩展管理 → 插件市场 → 浏览预览插件」。项目 Git 打开与桌面版相同的工作台，包含分支、项目提交、暂存与未暂存、代码评审和设置。项目由宿主选择，应用更新通过宿主市场完成。界面不接收访问令牌。宿主通过受控通道代理模型请求，插件服务不接收 Astra 服务凭据。
 
 正式接入需同时升级兼容宿主和签名目录。旧版只读本地开发入口不提供写权限。
 
@@ -177,4 +177,4 @@ git -c 'http.https://git.example.test:8443.proxy=' ls-remote origin HEAD
 
 架构与验收范围见 [设计书](docs/设计书.md)，本轮修复见 [设置与 Git 验收记录](docs/设置与Git修复验收-2026-10-15.md)，开发链路见 [热更新验收记录](docs/开发热更新验收-2026-10-14.md)，历史正式包结果见 [正式构建验收记录](docs/正式构建验收-2026-10-14.md)。代码来源与静态模型目录许可见 [第三方说明](THIRD_PARTY_NOTICES.md)。
 
-推送 main 后，发行候选同时递增独立版和插件各自的补丁号。独立版安装包、工作台静态资源 workbench-plugin.json 和宿主依赖 workbench-host-*.tgz 由同一提交生成并一起公开。AstraPlugins 只接收已公开的正式发行，单独签名并更新预览目录。Git 服务变化时需等待配套 Astra 发行。签名密钥无需配置在本仓库。
+推送 main 后，发行候选同时递增独立版和插件各自的补丁号。独立版安装包和包含界面、Git 服务及生产依赖的 workbench-plugin.json 由同一提交生成并一起公开。AstraPlugins 只接收已公开的正式发行，单独签名并更新 workbench-runtime-v1 预览目录。支持 astra-git-runtime/1 的 Astra 按项目启动独立进程，更新 Git 服务无需重新发行 Astra。旧目录保留给旧版宿主。签名密钥无需配置在本仓库。

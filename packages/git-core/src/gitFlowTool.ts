@@ -32,7 +32,8 @@ export async function resolveGitFlowTool(options: { toolMode?: 'bundled' | 'syst
   if (options.toolMode === 'system') return { source: 'system', version: '', directory: null, fingerprint: 'system', arguments: ['flow'] };
   let directory = options.directory;
   if (!directory) {
-    const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+    const runtime = process as NodeJS.Process & { astraGitResources?: string; resourcesPath?: string };
+    const resourcesPath = runtime.astraGitResources ?? runtime.resourcesPath;
     if (resourcesPath) {
       const candidate = join(resourcesPath, 'git-flow-avh');
       const developmentApp = (process as NodeJS.Process & { defaultApp?: boolean }).defaultApp;
