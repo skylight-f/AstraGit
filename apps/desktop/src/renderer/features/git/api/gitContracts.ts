@@ -159,6 +159,7 @@ export interface ProjectGitRepositorySnapshot {
   remoteDetails?: Array<{ name: string; fetchUrl: string; pushUrl: string; pushUrls?: string[]; pushFingerprint?: string }>;
   localBranchHeads?: Record<string, string>;
   remoteBranchHeads?: Record<string, string>;
+  remoteDefaultBranches?: string[];
   branchUpstreamRefs?: Record<string, string>;
   branchRemoteUpstreams?: Record<string, { remote: string; branch: string }>;
   branchUpstreams?: Record<string, string>;

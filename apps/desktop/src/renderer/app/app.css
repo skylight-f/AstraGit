@@ -8,10 +8,11 @@ body,
 
 :root {
   color-scheme: light dark;
-  --base-shell-bg: var(--base-color-canvas);
+  /* 与 Astra 主窗口一致，浅色外框混入 8% 次级文字色，内层仍使用白色工作面。 */
+  --base-shell-bg: light-dark(color-mix(in srgb, var(--base-shell-muted) 8%, var(--base-shell-panel)), var(--base-color-canvas));
   --base-shell-panel: var(--base-color-surface);
-  --base-shell-chrome: var(--base-shell-bg);
-  --base-shell-navigation-surface: var(--base-shell-bg);
+  --base-shell-chrome: var(--base-color-canvas);
+  --base-shell-navigation-surface: var(--base-shell-panel);
   --base-shell-reading-surface: var(--base-shell-panel);
   --base-shell-ink: var(--base-text-primary);
   --base-shell-muted: var(--base-text-secondary);
@@ -22,12 +23,12 @@ body,
   --base-shell-control: var(--base-color-canvas);
   --base-shell-brand-ink: var(--base-brand-text);
   --base-shell-brand-selected: var(--base-brand-selection);
-  --base-shell-brand-edge: var(--base-brand-highlight);
+  --base-shell-brand-edge: color-mix(in srgb, var(--base-brand-primary) 32%, var(--base-shell-panel));
   --base-shell-focus: var(--base-brand-primary);
-  --base-shell-rail-width: 44px;
-  --base-shell-rail-button-size: 32px;
+  --base-shell-rail-width: 56px;
+  --base-shell-rail-button-size: 36px;
   --base-shell-rail-gap: 4px;
-  --base-shell-rail-padding-block: 12px;
+  --base-shell-rail-padding-block: 8px;
   --base-shell-modal-backdrop: rgb(0 0 0 / 10%);
 }
 
@@ -227,9 +228,11 @@ body {
   flex-direction: column;
   align-items: center;
   gap: var(--base-shell-rail-gap);
-  padding: var(--base-shell-rail-padding-block) 4px;
-  background: var(--base-shell-bg);
-  border-inline-end: 1px solid var(--base-shell-line);
+  margin: 0 0 var(--base-space-2) var(--base-space-2);
+  padding: var(--base-shell-rail-padding-block) var(--base-space-1);
+  background: var(--base-shell-panel);
+  border: var(--base-border-width) solid var(--base-shell-line);
+  border-radius: var(--base-card-radius);
   box-sizing: border-box;
 }
 
@@ -240,7 +243,8 @@ body {
   width: var(--base-shell-rail-button-size);
   height: var(--base-shell-rail-button-size);
   padding: 0;
-  border: 0;
+  box-sizing: border-box;
+  border: var(--base-border-width) solid transparent;
   border-radius: var(--base-control-radius);
   background: transparent;
   color: var(--base-shell-muted);
@@ -248,7 +252,7 @@ body {
   -webkit-app-region: no-drag;
 }
 
-.gitapp-activity-rail > button:hover:not(:disabled) {
+.gitapp-activity-rail > button:hover:not(:disabled, [aria-current='page'], [aria-expanded='true']) {
   background: var(--base-brand-hover);
   color: var(--base-shell-brand-ink);
 }
@@ -259,8 +263,9 @@ body {
 }
 
 .gitapp-activity-rail > button[aria-current='page'] {
-  background: var(--base-brand-primary);
-  color: var(--base-shell-panel);
+  background: var(--base-shell-brand-selected);
+  border-color: var(--base-shell-brand-edge);
+  color: var(--base-shell-brand-ink);
 }
 
 .gitapp-activity-rail > button:focus-visible {
@@ -798,7 +803,7 @@ body {
   display: contents;
 }
 
-.gitapp-workbench-commands > .git-command-strip {
+.gitapp-tabbar + .gitapp-workbench-commands > .git-command-strip {
   padding-block-start: 4px;
   border-block-start: var(--base-divider-width) solid var(--base-workspace-divider);
 }

@@ -2,8 +2,8 @@
 
 :root {
   --base-brand-primary: #3370ff;
-  --base-brand-p1: #f0f7ff;
-  --base-brand-p2: #d6e8ff;
+  --base-brand-p1: #f3f6ff;
+  --base-brand-p2: #e6edff;
   --base-brand-highlight: #5c92ff;
   --base-brand-p7: #2152d9;
   --base-brand-p8: #1237b3;
@@ -25,8 +25,8 @@
   --base-status-warning-bg: light-dark(#fff9f0, color-mix(in srgb, var(--base-color-status-3) 18%, #20232a));
   --base-status-danger-line: light-dark(#ffb1ad, #a61122);
   --base-status-warning-line: light-dark(#ffdaad, #a64a11);
-  --base-font-color-gy1: rgba(0, 0, 0, 0.9);
-  --base-font-color-gy2: rgba(0, 0, 0, 0.6);
+  --base-font-color-gy1: #111827;
+  --base-font-color-gy2: #4b5563;
   --base-font-color-gy3: rgba(0, 0, 0, 0.55);
   --base-font-color-gy4: rgba(0, 0, 0, 0.22);
   --base-text-primary: light-dark(var(--base-font-color-gy1), rgba(255, 255, 255, 0.9));
@@ -81,11 +81,11 @@
   --base-border-none: 0px;
   --base-border-width: 1px;
   --base-divider-width: 1px;
-  --base-divider-color: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 14%));
-  --base-color-canvas: light-dark(#f4f7fb, #17191d);
+  --base-divider-color: light-dark(rgb(148 163 184 / 24%), rgb(255 255 255 / 14%));
+  --base-color-canvas: light-dark(#f8f9fb, #17191d);
   --base-color-surface: light-dark(#ffffff, #24272c);
-  --base-color-card-border: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 14%));
-  --base-color-control-border: light-dark(rgb(0 0 0 / 22%), rgb(255 255 255 / 22%));
+  --base-color-card-border: light-dark(rgb(17 24 39 / 7%), rgb(255 255 255 / 14%));
+  --base-color-control-border: light-dark(rgb(100 116 139 / 28%), rgb(255 255 255 / 22%));
   --base-shadow-panel-1: 0 2px 6px rgb(0 0 0 / 10%);
   --base-shadow-panel-2: var(--base-shadow-panel-1);
   --base-shadow-panel-3: 0 4px 12px rgb(0 0 0 / 10%);
@@ -107,8 +107,8 @@
     light-dark(#f4f5f8, #2b2f36) 2px 4px
   );
   --base-dialog-radius: var(--base-radius-medium);
-  --base-control-radius: var(--base-radius-small);
-  --base-card-radius: var(--base-radius-medium);
+  --base-control-radius: var(--base-radius-medium);
+  --base-card-radius: 10px;
   --base-popover-radius: var(--base-radius-medium);
   --base-drawer-radius: var(--base-radius-none);
 }

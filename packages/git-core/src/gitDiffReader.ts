@@ -60,17 +60,25 @@ function reasonForError(error: unknown): GitDiffUnavailableReason {
   }
 }
 
-function parseDisplayDiff(text: string, files: string[]): GitDiffSummary {
-  if (Buffer.byteLength(text) > maximumBytes || text.split('\n').length > maximumLines) return unavailableGitDiff(files, 'too_large');
+function exceedsLineLimit(text: string): boolean {
+  let lines = 1;
+  for (let offset = text.indexOf('\n'); offset !== -1; offset = text.indexOf('\n', offset + 1)) {
+    if (++lines > maximumLines) return true;
+  }
+  return false;
+}
+
+function parseDisplayDiff(text: string, files: string[], parsedFiles?: GitDiffSummary['fileDiffs']): GitDiffSummary {
+  if (Buffer.byteLength(text) > maximumBytes || exceedsLineLimit(text)) return unavailableGitDiff(files, 'too_large');
   // Unmerged/combined patches need the conflict editor, not ordinary hunk actions.
   if (/^(?:diff --(?:cc|combined) |\* Unmerged path )/mu.test(text)) return unavailableGitDiff(files, 'conflicts');
-  const fileDiffs = parseGitUnifiedDiff(text);
+  const fileDiffs = parsedFiles ?? parseGitUnifiedDiff(text);
   const parsed = new Set(fileDiffs.map(file => file.newPath || file.oldPath));
   const expected = new Set(files);
   const missing = files.filter(path => !parsed.has(path));
   const unexpected = [...parsed].filter(path => !expected.has(path));
   if (missing.length || unexpected.length) throw Object.assign(failure('ASTRAGIT_GIT_DIFF_READ_FAILED', 'Git 补丁与变更文件清单不一致，请重新读取。'), { details: `Missing patch paths: ${JSON.stringify(missing.slice(0, 200))}\nUnexpected patch paths: ${JSON.stringify(unexpected.slice(0, 200))}\nReturned diff headers: ${JSON.stringify(text.split('\n').filter(line => line.startsWith('diff ')).slice(0, 200))}` });
-  return { isRepository: true, files: [...new Set(files)], diffText: text, fileDiffs };
+  return { isRepository: true, files: [...expected], diffText: text, fileDiffs };
 }
 
 /** No partial stdout is usable, even if it contains a syntactically valid first hunk. */
@@ -85,7 +93,8 @@ export async function readGitDisplayDiff(reader: GitHistoryReader, args: string[
 export function combineGitDisplayDiffs(parts: GitDiffSummary[], files: string[]): GitDiffSummary {
   const unavailable = parts.find(part => part.unavailableReason);
   if (unavailable?.unavailableReason) return { ...unavailable, files: [...new Set(files)] };
-  try { return parseDisplayDiff(parts.map(part => part.diffText).filter(Boolean).join('\n'), files); }
+  // Each part already passed patch validation. Keep aggregate limits and path checks.
+  try { return parseDisplayDiff(parts.map(part => part.diffText).filter(Boolean).join('\n'), files, parts.flatMap(part => part.fileDiffs)); }
   catch (error) { return unavailableGitDiff(files, reasonForError(error), error); }
 }
 

@@ -498,6 +498,7 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
                       <BranchDirectoryTree
                         hideBranchIcons={branches === selectedRepository.snapshot.localBranches}
                         branches={[...branches]}
+                        defaultBranches={namespace === 'remotes' ? selectedRepository.snapshot.remoteDefaultBranches : undefined}
                         current={branches === selectedRepository.snapshot.localBranches && !selectedRepository.snapshot.detached ? selectedRepository.snapshot.branch : ''}
                         selected={activeSidebarReference === 'HEAD' && namespace === 'heads'
                           ? selectedRepository.snapshot.branch

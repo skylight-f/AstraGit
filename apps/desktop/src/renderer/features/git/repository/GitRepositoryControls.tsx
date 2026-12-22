@@ -890,6 +890,7 @@ export function readUpdateStrategy(projectId: string): ProjectGitUpdateStrategy 
 }
 
 export function BranchDirectoryTree(props: {
+  defaultBranches?: string[];
   hideBranchIcons?: boolean;
   onSelect?: (branch: string) => void;
   branches: string[];
@@ -941,6 +942,9 @@ export function BranchTreeEntry(props: Parameters<typeof BranchDirectoryTree>[0]
         {branch === props.current ? <span className="git-current-branch-dot" aria-hidden="true" /> : null}
         {props.hideBranchIcons ? null : <GitBranch aria-hidden="true" />}
         <span>{props.node.name}</span>
+        {props.defaultBranches?.includes(branch) ? (
+          <span className="git-tracking-badge">{props.zh ? '默认' : 'Default'}</span>
+        ) : null}
         {divergence ? (
           <span className="git-tracking-badge is-diverged" aria-label={divergence.label} title={divergence.label}>
             {divergence.text}

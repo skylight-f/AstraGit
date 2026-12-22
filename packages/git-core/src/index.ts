@@ -183,6 +183,7 @@ export interface ProjectGitRepositorySnapshot {
   remoteDetails?: Array<{ name: string; fetchUrl: string; pushUrl: string; pushUrls?: string[]; pushFingerprint?: string }>;
   localBranchHeads?: Record<string, string>;
   remoteBranchHeads?: Record<string, string>;
+  remoteDefaultBranches?: string[];
   branchUpstreamRefs?: Record<string, string>;
   branchRemoteUpstreams?: Record<string, { remote: string; branch: string }>;
   branchUpstreams?: Record<string, string>;
@@ -1386,13 +1387,12 @@ export async function getProjectGitRepositorySnapshot(cwd: string, options: { re
   if (!workspace) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', '读取期间仓库已不可用，请刷新仓库列表。');
   const { status, ...diffs } = workspace;
   const upstream = upstreamText || null;
-  const divergence = upstream ? await readGitStdout(context.topLevel, ['rev-list', '--left-right', '--count', `${upstream}...HEAD`]) : '';
-  const [behindText = '0', aheadText = '0'] = divergence.split(/\s+/u);
-  const outgoingText = upstream
-    ? await readGitStdout(context.topLevel, ['-c', 'core.quotePath=false', 'log', '--topo-order', '-n', '200', '--date=iso-strict', '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P', `${upstream}..HEAD`])
-    : '';
   const tags = splitLines(tagsText);
-  const [remoteDetails, branchTracking] = await Promise.all([
+  const [divergence, outgoingText, recentRefs, integrationState, remoteDetails, branchTracking] = await Promise.all([
+    upstream ? readGitStdout(context.topLevel, ['rev-list', '--left-right', '--count', `${upstream}...HEAD`]) : '',
+    upstream ? readGitStdout(context.topLevel, ['-c', 'core.quotePath=false', 'log', '--topo-order', '-n', '200', '--date=iso-strict', '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P', `${upstream}..HEAD`]) : '',
+    readProjectGitRecentRefs(context.topLevel, reflogText, context, tags),
+    readIntegrationState(context.topLevel),
     Promise.all(
       context.remotes.map(async (name) => {
         const [fetchUrl, push] = await Promise.all([readGitStdout(context.topLevel, ['remote', 'get-url', name]), readRemotePushTarget(context.topLevel, name).catch(() => null)]);
@@ -1401,9 +1401,8 @@ export async function getProjectGitRepositorySnapshot(cwd: string, options: { re
     ),
     readGitStdout(context.topLevel, ['for-each-ref', '--format=%(refname:lstrip=2)%09%(upstream:short)%09%(upstream:track)%09%(objectname)%09%(upstream)%09%(refname)%09%(symref)%09%(upstream:remotename)%09%(upstream:remoteref)', 'refs/heads/', 'refs/remotes/'], { ...process.env, LANG: 'C', LC_ALL: 'C' }),
   ]);
-  const parsedBranchTracking = parseProjectGitBranchTracking(branchTracking);
-  const recentRefs = await readProjectGitRecentRefs(context.topLevel, reflogText, context, tags);
-  const integrationState = await readIntegrationState(context.topLevel);
+  const parsedBranchTracking = parseProjectGitBranchTracking(branchTracking, context.remotes);
+  const [behindText = '0', aheadText = '0'] = divergence.split(/\s+/u);
   return {
     indexFingerprint,
     branch: context.branch,
@@ -1428,6 +1427,7 @@ export async function getProjectGitRepositorySnapshot(cwd: string, options: { re
     branchRemoteUpstreams: parsedBranchTracking.remoteUpstreams,
     localBranchHeads: parsedBranchTracking.localHeads,
     remoteBranchHeads: parsedBranchTracking.remoteHeads,
+    remoteDefaultBranches: parsedBranchTracking.remoteDefaultBranches,
     branchDivergences: parsedBranchTracking.divergences,
     remoteBranches: context.remoteBranches,
     remotes: context.remotes,
@@ -1476,14 +1476,22 @@ async function readRegisteredSubmodules(cwd: string): Promise<{ path: string; in
 }
 
 async function readIntegrationState(cwd: string): Promise<'merge' | 'rebase' | 'cherry_pick' | 'revert' | 'am' | null> {
-  for (const [marker, state] of [
+  const markers = [
     ['rebase-merge', 'rebase'],
     ['rebase-apply', 'rebase'],
     ['MERGE_HEAD', 'merge'],
     ['CHERRY_PICK_HEAD', 'cherry_pick'],
     ['REVERT_HEAD', 'revert'],
-  ] as const) {
-    const path = await requireGitStdout(cwd, ['rev-parse', '--git-path', marker]);
+  ] as const;
+  const names = [...markers.map(([marker]) => marker), 'sequencer/todo'];
+  const output = await requireGitStdout(cwd, ['rev-parse', ...names.flatMap(name => ['--git-path', name])]);
+  const paths = output.split(/\r?\n/u);
+  // Newlines in a worktree path make the batch output ambiguous.
+  const gitPath = async (index: number) => paths.length === names.length
+    ? paths[index]!
+    : requireGitStdout(cwd, ['rev-parse', '--git-path', names[index]!]);
+  for (const [index, [marker, state]] of markers.entries()) {
+    const path = await gitPath(index);
     if (
       await lstat(resolve(cwd, path)).then(
         () => true,
@@ -1496,7 +1504,7 @@ async function readIntegrationState(cwd: string): Promise<'merge' | 'rebase' | '
   }
   // A user may commit a resolved step manually. Git clears *_HEAD but keeps
   // the remaining sequencer, which still needs --continue/--abort/--skip.
-  const todoPath = await requireGitStdout(cwd, ['rev-parse', '--git-path', 'sequencer/todo']);
+  const todoPath = await gitPath(markers.length);
   try {
     const todo = await readFile(resolve(cwd, todoPath), 'utf8');
     const next = todo.split(/\r?\n/u).map(line => line.trim()).find(line => line && !line.startsWith('#'));
@@ -2333,13 +2341,14 @@ function parseProjectGitStashes(stdout: string): ProjectGitStashEntry[] {
 }
 
 /** Git 一次性返回所有本地分支的上游及差异，避免为每个分支额外启动 rev-list。 */
-function parseProjectGitBranchTracking(stdout: string): {
+function parseProjectGitBranchTracking(stdout: string, remotes: string[]): {
   upstreams: Record<string, string>;
   divergences: Record<string, { ahead: number; behind: number }>;
   upstreamRefs: Record<string, string>;
   remoteUpstreams: Record<string, { remote: string; branch: string }>;
   localHeads: Record<string, string>;
   remoteHeads: Record<string, string>;
+  remoteDefaultBranches: string[];
 } {
   const rows = splitLines(stdout).map((line) => {
     const [branch = '', upstream = '', track = '', head = '', upstreamRef = '', ref = '', symbolic = '', remote = '', remoteRef = ''] = line.split('\t');
@@ -2360,6 +2369,11 @@ function parseProjectGitBranchTracking(stdout: string): {
         ? [[row.ref.slice(11), { remote: row.remote, branch }]] : [];
     })),
     localHeads: Object.fromEntries(local.filter(row => /^[a-f0-9]{40,64}$/u.test(row.head)).map(row => [row.ref.slice(11), row.head])),
+    remoteDefaultBranches: remotes.flatMap(remote => {
+      const prefix = `refs/remotes/${remote}/`;
+      const target = rows.find(row => row.ref === `${prefix}HEAD`)?.symbolic;
+      return target?.startsWith(prefix) ? [target.slice('refs/remotes/'.length)] : [];
+    }),
     remoteHeads: Object.fromEntries(rows.filter(row => row.ref.startsWith('refs/remotes/') && !(row.symbolic && row.ref.endsWith('/HEAD')) && /^[a-f0-9]{40,64}$/u.test(row.head)).map(row => [row.ref.slice(13), row.head])),
   };
 }
