@@ -16,10 +16,10 @@ import { desktopGitMenuCommands, desktopMenuSections, type DesktopGitMenuCommand
 import { projectAddress, type DashboardClient, type GitAppProject, type ProjectRecord } from '../api/apiClient.js';
 import { ProjectGitWorkbench } from '../features/git/workbench/ProjectGitWorkbench.js';
 import { useGitCommitModels } from '../features/models/useGitCommitModels.js';
-import { Settings, type SettingsSection } from '../features/settings/Settings.js';
+import type { SettingsSection } from '../features/settings/Settings.js';
 import { useApplicationUpdates } from '../features/updates/useApplicationUpdates.js';
 import { ApplicationUpdateDialog } from '../features/updates/ApplicationUpdateDialog.js';
-import { readAutoFetchPreference, readLanguagePreference, resolveApplicationLanguage, saveAutoFetchPreference, saveLanguagePreference, type LanguagePreference } from '../features/settings/applicationPreferences.js';
+import { AUTO_FETCH_PREFERENCE_KEY, LANGUAGE_PREFERENCE_KEY, parseLanguagePreference, readAutoFetchPreference, readLanguagePreference, resolveApplicationLanguage } from '../features/settings/applicationPreferences.js';
 import { ReleaseUpdateButton } from '../features/updates/ReleaseUpdateButton.js';
 import { Button } from '../ui/Button.js';
 import { FormDialog } from '../ui/FormDialog.js';
@@ -81,14 +81,10 @@ export function App(props: AppProps) {
   const language = props.embedded ? props.language : resolveApplicationLanguage(languagePreference, props.language);
   const zh = language === 'zh-CN';
   useEffect(() => { document.documentElement.lang = language; }, [language]);
-  const changeAutoFetch = (enabled: boolean) => {
-    try { saveAutoFetchPreference(enabled); setAutoFetchEnabled(enabled); }
-    catch (reason) { reportApplicationError(reason, { language: zh ? 'zh-CN' : 'en' }); }
-  };
-  const changeLanguage = (value: LanguagePreference) => {
-    try { saveLanguagePreference(value); setLanguagePreference(value); }
-    catch (reason) { reportApplicationError(reason, { language: zh ? 'zh-CN' : 'en' }); }
-  };
+  useEffect(() => window.astraGit?.onPreferenceChanged?.((key, value) => {
+    if (key === LANGUAGE_PREFERENCE_KEY) setLanguagePreference(parseLanguagePreference(value));
+    else if (key === AUTO_FETCH_PREFERENCE_KEY) setAutoFetchEnabled(value !== 'false');
+  }), []);
   const [projects, setProjects] = useState<GitAppProject[] | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewVisited, setReviewVisited] = useState(false);
@@ -116,19 +112,21 @@ export function App(props: AppProps) {
   const [removingProject, setRemovingProject] = useState<GitAppProject | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [openingLocalProject, setOpeningLocalProject] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const openDesktopMenu = window.astraGit?.openDesktopMenu;
   const [openMenuSection, setOpenMenuSection] = useState<DesktopMenuSection | null>(null);
   const [searchNavigation, setSearchNavigation] = useState<GitSearchNavigation | null>(null);
   const searchRequestId = useRef(0);
   const finishSearchNavigation = useCallback((requestId: number) => setSearchNavigation(current => current?.requestId === requestId ? null : current), []);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const openSettings = (section: SettingsSection = 'general') => {
     if (props.embedded) return props.onHostSettings?.();
-    setSettingsSection(section);
-    setSettingsOpen(true);
+    const opening = window.astraGit?.openSettingsWindow?.(section);
+    if (opening) void opening.catch(reason => {
+      console.error('[AstraGit] open settings window failed', reason);
+      reportApplicationError(reason, { language: zh ? 'zh-CN' : 'en' });
+    });
   };
   const [modelSettingsRevision, setModelSettingsRevision] = useState(0);
+  useEffect(() => window.astraGit?.onModelsChanged?.(() => setModelSettingsRevision((revision) => revision + 1)), []);
   const [sourceVisited, setSourceVisited] = useState<Record<string, boolean>>({});
   const [sourceChangesBusy, setSourceChangesBusy] = useState(false);
   const [sourceToolbarBusy, setSourceToolbarBusy] = useState(false);
@@ -160,7 +158,6 @@ export function App(props: AppProps) {
   useEffect(() => {
     if (activeProjectId && sourceVisible) setSourceVisited(current => current[activeProjectId] ? current : { ...current, [activeProjectId]: true });
   }, [activeProjectId, sourceVisible]);
-  const modelSettingsChanged = useCallback(() => setModelSettingsRevision((revision) => revision + 1), []);
   useApplicationErrorDialog(error, { language: zh ? 'zh-CN' : 'en' });
 
   const sortedProjects = useMemo(() => {
@@ -376,14 +373,14 @@ export function App(props: AppProps) {
   const viewSwitchDisabled = !activeProject || sourceBatchBusy || repositorySetup.busy;
   useEffect(() => {
     const list = tabList.current;
-    if (!list || !inWorkbench || settingsOpen) return;
+    if (!list || !inWorkbench) return;
     const reveal = () => list.querySelector('.gitapp-tab.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
     reveal();
     return () => observer.disconnect();
-  }, [activeProjectId, inWorkbench, settingsOpen]);
-  const showReview = !settingsOpen && reviewOpen && Boolean(activeProject);
+  }, [activeProjectId, inWorkbench]);
+  const showReview = reviewOpen && Boolean(activeProject);
   const reviewVisible = showReview && reviewWindowGrowth !== null;
   useLayoutEffect(() => {
     const layout = contentLayout.current;
@@ -441,7 +438,6 @@ export function App(props: AppProps) {
     setSearchNavigation(null);
     changeGitTab(tab);
     setShowList(false);
-    setSettingsOpen(false);
   };
   async function navigateSearch(destination: WorkspaceSearchDestination) {
     if (sourceBatchBusy || repositorySetup.busy) return;
@@ -454,14 +450,13 @@ export function App(props: AppProps) {
       setShowList(false);
       setSearchNavigation({ ...destination, requestId: ++searchRequestId.current });
     }
-    setSettingsOpen(false);
   }
 
   const canManageProjects = !props.embedded && !updateDisabled && !openingLocalProject;
   const activeSlotId = slots.find(slot => slot.projectId === activeProject?.id)?.id;
-  const canCloseProject = canManageProjects && Boolean(activeSlotId) && slots.length > 1 && inWorkbench && !settingsOpen;
-  const canRunGitMenu = inWorkbench && !settingsOpen && !sourceBatchBusy && !repositorySetup.busy;
-  const canReview = Boolean(activeProject) && !settingsOpen;
+  const canCloseProject = canManageProjects && Boolean(activeSlotId) && slots.length > 1 && inWorkbench;
+  const canRunGitMenu = inWorkbench && !sourceBatchBusy && !repositorySetup.busy;
+  const canReview = Boolean(activeProject);
   const showDesktopMenu = (section: DesktopMenuSection, anchor: HTMLButtonElement) => {
     if (!openDesktopMenu || openMenuSection) return;
     const { left, bottom } = anchor.getBoundingClientRect();
@@ -477,7 +472,7 @@ export function App(props: AppProps) {
       case 'updates': openSettings('updates'); break;
       case 'open-local-project': if (canManageProjects) void openLocalProject(); break;
       case 'project-list':
-        if (canManageProjects) { setProjectAddMode(null); setProjectAddMenuOpen(false); setSettingsOpen(false); setShowList(true); }
+        if (canManageProjects) { setProjectAddMode(null); setProjectAddMenuOpen(false); setShowList(true); }
         break;
       case 'close-project': if (canCloseProject && activeSlotId) closeSlot(activeSlotId); break;
       case 'source': case 'changes': showProjectTab(command); break;
@@ -559,24 +554,24 @@ export function App(props: AppProps) {
           <WorkspaceSearch projects={sortedProjects} activeProjectId={activeProjectId} zh={zh} mac={props.customTitlebar === true} disabled={sourceBatchBusy || repositorySetup.busy} onOpenProject={projectId => navigateSearch({ kind: 'project', projectId })} />
           <div className="gitapp-titlebar-actions">
             {reviewAction}
-            {!props.embedded ? <button type="button" aria-label={zh ? '设置' : 'Settings'} title={zh ? '设置' : 'Settings'} aria-current={settingsOpen ? 'page' : undefined} onClick={() => { if (settingsOpen) setSettingsOpen(false); else openSettings(); }}>
-              <GearSix size={20} aria-hidden="true" /><span>{zh ? '设置' : 'Settings'}</span>
-            </button> : null}
           </div>
         </header>}
       <div className="gitapp-layout">
         <nav className="gitapp-activity-rail" aria-label={zh ? '应用操作栏' : 'Application actions'}>
-          <button type="button" aria-label={zh ? '项目提交视图' : 'Project commits view'} title={zh ? '提交' : 'Commit'} aria-current={!settingsOpen && inWorkbench && commitView ? 'page' : undefined} disabled={viewSwitchDisabled} onClick={() => showProjectTab(navigation.commitTab)}>
+          <button type="button" aria-label={zh ? '项目提交视图' : 'Project commits view'} title={zh ? '提交' : 'Commit'} aria-current={inWorkbench && commitView ? 'page' : undefined} disabled={viewSwitchDisabled} onClick={() => showProjectTab(navigation.commitTab)}>
             <GitCommit size={20} aria-hidden="true" />
           </button>
-          <button type="button" aria-label={zh ? '分支视图' : 'Branch view'} title={zh ? '分支' : 'Branch'} aria-current={!settingsOpen && inWorkbench && !commitView ? 'page' : undefined} disabled={viewSwitchDisabled} onClick={() => showProjectTab(navigation.branchTab === 'stash' ? 'log' : navigation.branchTab)}>
+          <button type="button" aria-label={zh ? '分支视图' : 'Branch view'} title={zh ? '分支' : 'Branch'} aria-current={inWorkbench && !commitView ? 'page' : undefined} disabled={viewSwitchDisabled} onClick={() => showProjectTab(navigation.branchTab === 'stash' ? 'log' : navigation.branchTab)}>
             <GitBranch size={20} aria-hidden="true" />
           </button>
           {!props.embedded && <ReleaseUpdateButton zh={zh} update={applicationUpdates} open={updateDialogOpen} onInspect={inspectUpdate} />}
+          {!props.embedded ? <button type="button" className="gitapp-rail-settings" aria-label={zh ? '设置' : 'Settings'} title={zh ? '设置' : 'Settings'} onClick={() => openSettings()}>
+            <GearSix size={20} aria-hidden="true" />
+          </button> : null}
           {props.embedded ? reviewAction : null}
         </nav>
       <div ref={contentLayout} className={`gitapp-content-layout${reviewVisible ? ' has-review' : ''}`}>
-      <div className="gitapp-workspace-pane" hidden={settingsOpen}>
+      <div className="gitapp-workspace-pane">
       {inWorkbench && activeProject ? (
         <div className="gitapp-shell gitapp-shell--workbench macos-ai-app zeus-shell theme-system">
           <div className="gitapp-workbench-header">
@@ -689,7 +684,7 @@ export function App(props: AppProps) {
           <div className="gitapp-workbench-host" key={activeProject.id}>
             <ProjectGitWorkbench
               project={activeProject}
-              autoFetchEnabled={autoFetchEnabled && !settingsOpen}
+              autoFetchEnabled={autoFetchEnabled}
               client={props.client}
               language={language}
               tab={activeTab === 'source' ? navigation.branchTab : activeTab}
@@ -707,7 +702,7 @@ export function App(props: AppProps) {
               ) : undefined}
               sourceView={sourceVisited[activeProject.id] || sourceVisible ? {
                 visible: sourceVisible,
-                active: !settingsOpen && sourceVisible,
+                active: sourceVisible,
                 onBusyChange: setSourceChangesBusy,
                 onToolbarBusyChange: setSourceToolbarBusy,
               } : undefined}
@@ -786,7 +781,6 @@ export function App(props: AppProps) {
       </div>
       {reviewVisible ? <GitPaneSeparator name="review-main" label={zh ? '调整代码评审宽度' : 'Resize code review'} initial={reviewSplit.initial} min={reviewBounds.min} max={reviewBounds.max} /> : null}
       {reviewVisited && activeProject ? <CodeReviewPanel key={activeProject.id} client={props.client} project={activeProject} zh={zh} active={reviewVisible} modelSettingsRevision={modelSettingsRevision} onSettings={() => openSettings('models')} onClose={() => { setReviewOpen(false); reviewButton.current?.focus(); }} onNavigate={navigateSearch} /> : null}
-      {!props.embedded && settingsOpen ? <Settings client={props.client} language={language} languagePreference={languagePreference} onLanguageChange={changeLanguage} autoFetchEnabled={autoFetchEnabled} onAutoFetchChange={changeAutoFetch} onModelsChanged={modelSettingsChanged} section={settingsSection} onSectionChange={setSettingsSection} update={applicationUpdates} updateDisabled={updateDisabled} onInspectUpdate={inspectUpdate} /> : null}
       </div>
       </div>
       </div>

@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopMenuCommand, DesktopMenuSection, DesktopMenuState, HomebrewUpdateIndicatorState } from '@astragit/shared';
 
 const bootstrap = {
-  getBootstrap: () => ipcRenderer.invoke('astragit:get-bootstrap') as Promise<{ baseUrl: string; apiToken: string; language: 'zh-CN' | 'en-US'; customTitlebar?: boolean; development?: boolean } | null>,
+  getBootstrap: () => ipcRenderer.invoke('astragit:get-bootstrap') as Promise<{ baseUrl: string; apiToken: string; language: 'zh-CN' | 'en-US'; customTitlebar?: boolean; development?: boolean; platform?: string } | null>,
   chooseDirectory: () => ipcRenderer.invoke('astragit:choose-directory') as Promise<string | null>,
 };
 
@@ -10,6 +10,24 @@ const bootstrap = {
 contextBridge.exposeInMainWorld('astraGit', {
   getBootstrap: bootstrap.getBootstrap,
   chooseDirectory: bootstrap.chooseDirectory,
+  openSettingsWindow: (section?: string) => ipcRenderer.invoke('astragit:settings-window-open', section) as Promise<void>,
+  setPreference: (key: string, value: string) => ipcRenderer.send('astragit:preference-set', key, value),
+  onPreferenceChanged: (listener: (key: string, value: string) => void) => {
+    const callback = (_event: Electron.IpcRendererEvent, key: string, value: string) => listener(key, value);
+    ipcRenderer.on('astragit:preference-changed', callback);
+    return () => ipcRenderer.removeListener('astragit:preference-changed', callback);
+  },
+  notifyModelsChanged: () => ipcRenderer.send('astragit:models-changed'),
+  onModelsChanged: (listener: () => void) => {
+    const callback = () => listener();
+    ipcRenderer.on('astragit:models-changed', callback);
+    return () => ipcRenderer.removeListener('astragit:models-changed', callback);
+  },
+  onSettingsSection: (listener: (section: string) => void) => {
+    const callback = (_event: Electron.IpcRendererEvent, section: string) => listener(section);
+    ipcRenderer.on('astragit:settings-section', callback);
+    return () => ipcRenderer.removeListener('astragit:settings-section', callback);
+  },
   setReviewWindowWidth: (width: number) => ipcRenderer.invoke('astragit:review-window-width', width) as Promise<number>,
   choosePatchFile: () => ipcRenderer.invoke('astragit:patch-file-read'),
   savePatchFile: (request: { data: string; sha256: string; suggestedName: string }) => ipcRenderer.invoke('astragit:patch-file-save', request),

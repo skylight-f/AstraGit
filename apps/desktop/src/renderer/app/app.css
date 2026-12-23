@@ -57,7 +57,7 @@ body {
 }
 
 .gitapp-frame.has-windows-titlebar {
-  --base-shell-titlebar-height: 35px;
+  --base-shell-titlebar-height: 40px;
 }
 
 .gitapp-titlebar {
@@ -100,7 +100,7 @@ body {
 .gitapp-titlebar-menu-item[aria-expanded='true'] { background: light-dark(rgb(0 0 0 / 13%), rgb(255 255 255 / 16%)); }
 .gitapp-titlebar-menu-item:focus-visible { outline: 1px solid light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 55%)); outline-offset: -2px; }
 .gitapp-titlebar-menu-item:disabled { opacity: .45; }
-.has-windows-titlebar .gitapp-global-search { align-self: center; justify-self: center; width: clamp(180px, 28vw, 420px); max-width: 100%; border-color: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 14%)); background: light-dark(rgb(255 255 255 / 92%), rgb(255 255 255 / 8%)); color: light-dark(rgb(0 0 0 / 62%), rgb(255 255 255 / 62%)); }
+.has-windows-titlebar .gitapp-global-search { align-self: center; justify-self: center; box-sizing: border-box; width: clamp(280px, 32vw, 520px); height: 30px; max-width: 100%; padding: 0 12px; border-color: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 14%)); background: light-dark(rgb(255 255 255 / 88%), rgb(255 255 255 / 8%)); color: light-dark(rgb(0 0 0 / 62%), rgb(255 255 255 / 62%)); }
 .has-windows-titlebar .gitapp-global-search:focus-within { border-color: var(--base-shell-focus); background: light-dark(#ffffff, rgb(255 255 255 / 14%)); box-shadow: 0 0 0 1px var(--base-shell-focus); }
 .has-windows-titlebar .gitapp-global-search > input { color: light-dark(#1f1f1f, #ebebeb); }
 .has-windows-titlebar .gitapp-global-search > input::placeholder { color: light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 55%)); opacity: 1; }
@@ -282,6 +282,14 @@ body {
   margin-block-start: auto;
 }
 
+.gitapp-activity-rail > .gitapp-rail-settings {
+  margin-block-start: auto;
+}
+
+.gitapp-activity-rail > .gitapp-rail-update + .gitapp-rail-settings {
+  margin-block-start: 0;
+}
+
 .gitapp-activity-rail > .gitapp-rail-update[data-update-available='true'] {
   background: var(--base-shell-brand-selected);
   color: var(--base-shell-brand-ink);
@@ -331,6 +339,12 @@ body {
   overflow: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
+}
+
+.gitapp-project-scroll.is-empty {
+  align-content: center;
+  justify-items: center;
+  padding-block: 24px;
 }
 
 .gitapp-project-toolbar,
@@ -577,19 +591,50 @@ body {
 .gitapp-project-empty {
   display: grid;
   justify-items: center;
-  gap: 4px;
-  padding-bottom: 24px;
+  gap: 8px;
+  width: min(100%, 420px);
+  padding: 28px 24px 24px;
+  border: var(--base-border-width) solid var(--base-shell-line);
+  border-radius: var(--base-card-radius);
+  background: var(--base-shell-panel);
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.gitapp-project-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-block-end: 4px;
+  border-radius: var(--base-radius-large);
+  background: var(--base-shell-brand-selected);
+  color: var(--base-shell-brand-ink);
 }
 
 .gitapp-project-empty .gitapp-project-list-status {
-  padding-bottom: 8px;
+  padding: 0;
+  color: var(--base-shell-ink);
+  font-size: var(--base-type-size-heading);
+  font-weight: var(--base-type-weight-semibold);
+  line-height: var(--base-type-line-heading);
+}
+
+.gitapp-project-empty-copy {
+  max-width: 320px;
+  margin: 0;
+  color: var(--base-shell-muted);
+  font-size: var(--base-type-size-label);
+  line-height: var(--base-type-line-caption);
+  overflow-wrap: anywhere;
 }
 
 .gitapp-project-empty-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: var(--base-space-2);
+  margin-block-start: var(--base-space-2);
 }
 
 /*

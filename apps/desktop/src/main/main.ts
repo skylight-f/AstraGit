@@ -29,6 +29,10 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net
 configureChromiumStorage(app.commandLine);
 
 let mainWindow: ElectronBrowserWindow | null = null;
+let settingsWindow: ElectronBrowserWindow | null = null;
+const settingsWindowSections = ['general', 'models', 'usage', 'updates'] as const;
+type SettingsWindowSection = (typeof settingsWindowSections)[number];
+const preferenceKeys = new Set(['astragit.language.v1', 'astragit.git.auto-fetch.v1']);
 let archiveFiles: ReturnType<typeof createArchiveFileAccess> | null = null;
 let creatingWindow: Promise<void> | null = null;
 let gitServer: RunningGitServer | null = null;
@@ -63,7 +67,7 @@ const { development, name, dataDirectory } = applicationIdentity({
 app.setName(name);
 const isWindows = process.platform === 'win32';
 /** Windows 主窗口标题栏高度与 Astra / VS Code 保持一致。 */
-const WINDOWS_TITLEBAR_HEIGHT = 35;
+const WINDOWS_TITLEBAR_HEIGHT = 40;
 
 /** 原生窗口按钮颜色跟随当前明暗外观。 */
 function windowsTitleBarSymbolColor(): string {
@@ -124,6 +128,19 @@ async function confirmUpdateRestart(): Promise<boolean> {
   return result.response === 1;
 }
 
+function sendApplicationEvent(channel: string, ...args: unknown[]): void {
+  for (const target of [mainWindow, settingsWindow]) {
+    if (target && !target.isDestroyed()) target.webContents.send(channel, ...args);
+  }
+}
+
+function keepSettingsWindowOnTop(window: ElectronBrowserWindow): void {
+  if (window.isDestroyed()) return;
+  if (isWindows) window.setAlwaysOnTop(true);
+  else window.setAlwaysOnTop(true, 'floating');
+  window.moveTop();
+}
+
 async function initializeUpdates(): Promise<void> {
   updateLanguage = app.getLocale().startsWith('zh') ? 'zh-CN' : 'en-US';
   homebrewUpdates = createHomebrewUpdateController({
@@ -142,15 +159,15 @@ async function initializeUpdates(): Promise<void> {
     automaticUpdates = createAutomaticUpdateScheduler({
       statePath: join(dataDirectory, 'updates/automatic-update-state.json'),
       intervalMs: 60 * 60_000, initialDelayMs: 15_000, controller: homebrewUpdates,
-      onIndicatorChange: (state) => mainWindow?.webContents.send('astragit:update-indicator', state),
+      onIndicatorChange: (state) => sendApplicationEvent('astragit:update-indicator', state),
       notifyReady: () => false,
     });
     await automaticUpdates.start();
     powerMonitor.on('resume', () => automaticUpdates?.checkIfDue());
   } else {
-    homebrewUpdates.onIndicatorState((state) => mainWindow?.webContents.send('astragit:update-indicator', state));
+    homebrewUpdates.onIndicatorState((state) => sendApplicationEvent('astragit:update-indicator', state));
   }
-  mainWindow?.webContents.send('astragit:update-indicator', homebrewUpdates.getIndicatorState());
+  sendApplicationEvent('astragit:update-indicator', homebrewUpdates.getIndicatorState());
   if (windowsUpdateError && mainWindow) {
     const zh = updateLanguage === 'zh-CN';
     void dialog.showMessageBox(mainWindow, {
@@ -301,7 +318,11 @@ async function loadMainWindow(): Promise<void> {
     window.show();
   }
   window.on('close', () => saveMainWindowState(mainWindowStatePath, window));
-  window.once('closed', () => { if (mainWindow === window) mainWindow = null; });
+  window.on('focus', () => { if (settingsWindow && !settingsWindow.isDestroyed()) keepSettingsWindowOnTop(settingsWindow); });
+  window.once('closed', () => {
+    if (mainWindow === window) mainWindow = null;
+    if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.close();
+  });
   const platform = process.platform;
   if (platform === 'darwin' || platform === 'win32') {
     const contents = window.webContents;
@@ -392,6 +413,7 @@ async function loadMainWindow(): Promise<void> {
     language: app.getLocale().startsWith('zh') ? 'zh-CN' : 'en-US',
     customTitlebar: process.platform === 'darwin',
     development,
+    platform: process.platform,
   }));
 
   ipcMain.handle('astragit:choose-directory', async () => {
@@ -433,14 +455,17 @@ async function loadMainWindow(): Promise<void> {
     });
   }
 
-  const handle = (name: string, action: () => unknown) => {
-    ipcMain.removeHandler(name);
-    ipcMain.handle(name, event => { if (event.sender !== mainWindow?.webContents) throw new Error('更新请求来源无效。'); return action(); });
-  };
-  handle('astragit:update-indicator-get', async () => { await updateInitialization; return homebrewUpdates?.getIndicatorState() ?? null; });
+  const trustedUpdateSender = (event: { sender: Electron.WebContents; senderFrame: Electron.WebFrameMain | null }) =>
+    (event.sender === mainWindow?.webContents || event.sender === settingsWindow?.webContents) && event.senderFrame === event.sender.mainFrame;
+  ipcMain.removeHandler('astragit:update-indicator-get');
+  ipcMain.handle('astragit:update-indicator-get', async event => {
+    if (!trustedUpdateSender(event)) throw new Error('更新请求来源无效。');
+    await updateInitialization;
+    return homebrewUpdates?.getIndicatorState() ?? null;
+  });
   ipcMain.removeHandler('astragit:update-action');
   ipcMain.handle('astragit:update-action', async (event, action: unknown, language: unknown) => {
-    if (event.sender !== mainWindow?.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('更新请求来源无效。');
+    if (!trustedUpdateSender(event)) throw new Error('更新请求来源无效。');
     if (action !== 'check' && action !== 'prepare' && action !== 'restart') throw new Error('更新动作无效。');
     if (language === 'zh-CN' || language === 'en-US') updateLanguage = language;
     await updateInitialization;
@@ -448,14 +473,16 @@ async function loadMainWindow(): Promise<void> {
   });
   ipcMain.removeHandler('astragit:update-open');
   ipcMain.handle('astragit:update-open', async (event, language: unknown) => {
-    if (event.sender !== mainWindow?.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('更新请求来源无效。');
+    if (!trustedUpdateSender(event)) throw new Error('更新请求来源无效。');
     if (isWindows) return shell.openExternal(releaseUpdate.status()?.releasePageUrl ?? `${releasePageUrl}/latest`);
     if (language === 'zh-CN' || language === 'en-US') updateLanguage = language;
     await updateInitialization;
     if (!homebrewUpdates) throw new Error('更新服务尚未就绪。');
     await homebrewUpdates.showOrCheck();
   });
-  handle('astragit:renderer-ready', async () => {
+  ipcMain.removeHandler('astragit:renderer-ready');
+  ipcMain.handle('astragit:renderer-ready', async event => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('更新请求来源无效。');
     mkdirSync(join(dataDirectory, 'updates'), { recursive: true, mode: 0o700 });
     await writeFile(join(dataDirectory, 'updates/app-ready.json'), JSON.stringify({ pid: process.pid, version: app.getVersion(), readyAt: new Date().toISOString() }), { mode: 0o600 });
     if (development && process.connected) process.send?.({ type: 'astragit:dev-ready', baseUrl: config.baseUrl, applicationName: app.getName() });
@@ -469,10 +496,86 @@ async function loadMainWindow(): Promise<void> {
   await mainWindow.loadURL(await resolveRendererUrl());
 }
 
-async function resolveRendererUrl(): Promise<string> {
-  if (!app.isPackaged && process.env.VITE_DEV_SERVER_URL) return process.env.VITE_DEV_SERVER_URL;
-  return pathToFileURL(join(import.meta.dirname, '../renderer/index.html')).href;
+async function resolveRendererUrl(query?: Record<string, string>): Promise<string> {
+  const base = !app.isPackaged && process.env.VITE_DEV_SERVER_URL
+    ? process.env.VITE_DEV_SERVER_URL
+    : pathToFileURL(join(import.meta.dirname, '../renderer/index.html')).href;
+  if (!query) return base;
+  const url = new URL(base);
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  return url.toString();
 }
+
+async function openSettingsWindow(section: SettingsWindowSection = 'general'): Promise<void> {
+  if (shuttingDown) return;
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    if (settingsWindow.isMinimized()) settingsWindow.restore();
+    keepSettingsWindowOnTop(settingsWindow);
+    settingsWindow.show();
+    settingsWindow.focus();
+    settingsWindow.webContents.send('astragit:settings-section', section);
+    return;
+  }
+  const width = 1040;
+  const height = 780;
+  const anchor = mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : screen.getPrimaryDisplay().workArea;
+  const area = mainWindow && !mainWindow.isDestroyed() ? screen.getDisplayMatching(anchor).workArea : screen.getPrimaryDisplay().workArea;
+  const x = Math.max(area.x, Math.min(anchor.x + Math.round((anchor.width - width) / 2), area.x + area.width - width));
+  const y = Math.max(area.y, Math.min(anchor.y + Math.round((anchor.height - height) / 2), area.y + area.height - height));
+  const zh = app.getLocale().startsWith('zh');
+  const window = new BrowserWindow({
+    x, y, width, height, minWidth: 720, minHeight: 520,
+    alwaysOnTop: true,
+    title: zh ? '设置 — AstraGit' : 'Settings — AstraGit',
+    icon: applicationIconPath(),
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } } : {}),
+    ...(isWindows ? { titleBarStyle: 'hidden' as const, titleBarOverlay: { color: '#00000000', symbolColor: windowsTitleBarSymbolColor(), height: WINDOWS_TITLEBAR_HEIGHT } } : {}),
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  settingsWindow = window;
+  keepSettingsWindowOnTop(window);
+  window.on('blur', () => keepSettingsWindowOnTop(window));
+  if (isWindows) {
+    const syncTitleBarOverlay = () => {
+      if (window.isDestroyed()) return;
+      window.setTitleBarOverlay({ color: '#00000000', symbolColor: windowsTitleBarSymbolColor(), height: WINDOWS_TITLEBAR_HEIGHT });
+    };
+    window.setMenuBarVisibility(false);
+    nativeTheme.on('updated', syncTitleBarOverlay);
+    window.once('closed', () => nativeTheme.removeListener('updated', syncTitleBarOverlay));
+  }
+  window.once('closed', () => { if (settingsWindow === window) settingsWindow = null; });
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//iu.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  window.webContents.on('will-navigate', (event, url) => { if (url !== window.webContents.getURL()) event.preventDefault(); });
+  await window.loadURL(await resolveRendererUrl({ window: 'settings', section }));
+}
+
+ipcMain.handle('astragit:settings-window-open', async (event, section: unknown) => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('设置窗口请求来源无效。');
+  const normalized = typeof section === 'string' && settingsWindowSections.includes(section as SettingsWindowSection)
+    ? section as SettingsWindowSection
+    : 'general';
+  await openSettingsWindow(normalized);
+});
+ipcMain.on('astragit:preference-set', (event, key: unknown, value: unknown) => {
+  if ((event.sender !== mainWindow?.webContents && event.sender !== settingsWindow?.webContents)
+    || typeof key !== 'string' || !preferenceKeys.has(key) || typeof value !== 'string' || value.length > 80) return;
+  for (const target of [mainWindow, settingsWindow]) {
+    if (target && !target.isDestroyed() && target.webContents !== event.sender) target.webContents.send('astragit:preference-changed', key, value);
+  }
+});
+ipcMain.on('astragit:models-changed', event => {
+  if (event.sender !== mainWindow?.webContents && event.sender !== settingsWindow?.webContents) return;
+  sendApplicationEvent('astragit:models-changed');
+});
 
 app.whenReady().then(async () => {
   if (!ownsInstance) return;

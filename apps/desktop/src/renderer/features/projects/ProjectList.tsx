@@ -60,6 +60,7 @@ export function ProjectList({ projects, zh, actions, emptyState, children, onOpe
   const [draft, setDraft] = useState<ProjectGroup | null>(null);
   const [confirmDissolve, setConfirmDissolve] = useState(false);
   const empty = projects === null || (!projects.length && !groups.length);
+  const showEmpty = empty && !children;
   const groupByProject = new Map<string, ProjectGroup>();
   for (const group of groups) {
     for (const id of group.projectIds) groupByProject.set(id, group);
@@ -96,17 +97,21 @@ export function ProjectList({ projects, zh, actions, emptyState, children, onOpe
           {actions}
         </div>
       </header>
-      <div className="gitapp-project-scroll">
+      <div className={`gitapp-project-scroll${showEmpty ? ' is-empty' : ''}`}>
         {children}
-        {empty ? <div className="gitapp-project-empty">
-          <p className="gitapp-projects gitapp-project-list-status" role="status">
+        {showEmpty ? <div className="gitapp-project-empty">
+          <span className="gitapp-project-empty-icon" aria-hidden="true"><FolderOpen size={24} /></span>
+          <p className="gitapp-project-list-status" role="status">
             {projects === null ? text('正在加载项目…', 'Loading projects…') : text('还没有项目', 'No projects yet')}
           </p>
+          {projects !== null ? <p className="gitapp-project-empty-copy">
+            {text('打开本地 Git 仓库，或克隆、初始化一个新仓库开始管理项目。', 'Open a local Git repository, or clone or initialize a new one to get started.')}
+          </p> : null}
           {projects !== null && !projects.length && !groups.length && emptyState ? emptyState : null}
-        </div> : <>
+        </div> : !empty ? <>
           {groups.map(group => <ProjectSection key={group.id} name={group.name} projects={members.get(group.id)!} zh={zh} onOpen={onOpen} onRemove={onRemove} onEdit={() => { setConfirmDissolve(false); setDraft(group); }} />)}
           {ungrouped.length > 0 && <ProjectSection name={groups.length ? text('未分组', 'Ungrouped') : undefined} projects={ungrouped} zh={zh} onOpen={onOpen} onRemove={onRemove} />}
-        </>}
+        </> : null}
       </div>
     </div>
     {draft && <FormDialog

@@ -8,6 +8,11 @@
   font: var(--base-type-size-body)/var(--base-type-line-body) var(--base-font-family-ui);
 }
 
+/* 设置页容器仅用于程序化聚焦和读屏定位，不显示系统焦点描边。 */
+.gitapp-settings-page.macos-ai-app.zeus-shell:is(:focus, :focus-visible) {
+  outline: none;
+}
+
 .gitapp-settings-body {
   display: grid;
   grid-template-columns: 168px minmax(0, 1fr);

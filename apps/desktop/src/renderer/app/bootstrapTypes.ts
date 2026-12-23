@@ -4,4 +4,5 @@ export interface RendererBootstrap {
   language: 'zh-CN' | 'en-US';
   customTitlebar?: boolean;
   development?: boolean;
+  platform?: string;
 }

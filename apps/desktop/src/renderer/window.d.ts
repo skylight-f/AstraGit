@@ -6,6 +6,12 @@ declare global {
     astraGit?: {
       getBootstrap?: () => Promise<RendererBootstrap | null>;
       chooseDirectory?: () => Promise<string | null>;
+      openSettingsWindow?: (section?: import('./features/settings/Settings.js').SettingsSection) => Promise<void>;
+      setPreference?: (key: string, value: string) => void;
+      onPreferenceChanged?: (listener: (key: string, value: string) => void) => () => void;
+      notifyModelsChanged?: () => void;
+      onModelsChanged?: (listener: () => void) => () => void;
+      onSettingsSection?: (listener: (section: import('./features/settings/Settings.js').SettingsSection) => void) => () => void;
       setReviewWindowWidth?: (width: number) => Promise<number>;
       openGitLink?: (url: string) => Promise<void>;
       choosePatchFile?: () => Promise<{ ok: true; canceled: true } | { ok: true; canceled: false; name: string; data: string; byteLength: number } | { ok: false; error: import('@astragit/shared').UserFacingErrorCause }>;

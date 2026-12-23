@@ -1,5 +1,20 @@
 .gitapp-frame {
   box-sizing: border-box;
-  padding-block-start: var(--base-space-2);
   grid-template-rows: minmax(0, 1fr);
+}
+
+/* 嵌入 Astra 时去掉工作台外侧留白，保留活动栏与工作区之间的内部间距。 */
+.gitapp-frame .gitapp-activity-rail {
+  margin: 0;
+  border: 0;
+  border-inline-end: var(--base-border-width) solid var(--base-shell-line);
+  border-radius: 0;
+}
+
+.gitapp-frame .gitapp-workbench-header {
+  margin-inline: var(--base-workbench-gutter) 0;
+}
+
+.gitapp-frame .gitapp-shell.macos-ai-app.zeus-shell .project-git-workbench {
+  padding: var(--base-workbench-gutter) 0 0 var(--base-workbench-gutter);
 }

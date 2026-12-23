@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App.js';
+import { SettingsWindow } from './features/settings/SettingsWindow.js';
 import { createDashboardClientLike } from './api/clientBootstrap.js';
 import type { RendererBootstrap } from './app/bootstrapTypes.js';
 
@@ -34,6 +35,13 @@ async function main(): Promise<void> {
     baseUrl: bootstrap.baseUrl,
     apiToken: bootstrap.apiToken,
   });
+  const parameters = new URLSearchParams(window.location.search);
+  if (parameters.get('window') === 'settings') {
+    const section = parameters.get('section');
+    const initialSection = section === 'models' || section === 'usage' || section === 'updates' || section === 'general' ? section : 'general';
+    createRoot(rootElement).render(<SettingsWindow client={client} systemLanguage={language} initialSection={initialSection} platform={bootstrap.platform} />);
+    return;
+  }
   createRoot(rootElement).render(<App client={client} language={language} customTitlebar={bootstrap.customTitlebar} development={bootstrap.development} />);
 }
 
