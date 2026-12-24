@@ -1,6 +1,6 @@
 {
   "name": "astra-git",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "interface": {
     "displayName": "Astra Git"
   },
