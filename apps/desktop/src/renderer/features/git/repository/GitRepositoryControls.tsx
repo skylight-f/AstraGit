@@ -1197,6 +1197,7 @@ export function PullDialog(props: {
   const locked = submitting !== null || props.busy !== null;
   const activeAction = props.busy?.repositoryId === props.repository.id ? props.busy.action : undefined;
   const branches = props.repository.snapshot.remoteBranches.filter((ref) => ref.startsWith(remote + '/') && !ref.endsWith('/HEAD')).map((ref) => ref.slice(remote.length + 1));
+  const defaultBranch = props.repository.snapshot.remoteDefaultBranches?.find((ref) => ref.startsWith(`${remote}/`))?.slice(remote.length + 1);
   const selectedBranch = branches.includes(branch) ? branch : '';
   const remoteUrl = props.repository.snapshot.remoteDetails?.find(item => item.name === remote)?.fetchUrl ?? '';
   return (
@@ -1228,7 +1229,7 @@ export function PullDialog(props: {
                   ariaLabel={props.zh ? '要拉取的远程分支' : 'Remote branch to pull'}
                   value={selectedBranch}
                   onChange={setBranch}
-                  options={branches.map((name) => ({ value: name, label: name }))}
+                  options={branches.map((name) => ({ value: name, label: name, badge: name === defaultBranch ? (props.zh ? '默认' : 'Default') : undefined }))}
                   triggerLabel={selectedBranch || (props.zh ? '选择远程分支' : 'Select a remote branch')}
                   disabled={locked || !remote}
                   size="regular"

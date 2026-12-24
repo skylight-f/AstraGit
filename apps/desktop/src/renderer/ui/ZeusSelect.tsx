@@ -12,6 +12,8 @@ export interface ZeusSelectOption<T extends string> {
   color?: string;
   disabled?: boolean;
   group?: string;
+  /** 在名称后显示简短状态标记，如远程默认分支。 */
+  badge?: string;
   searchText?: string;
   /** 置顶后仍显示来源，避免不同供应商的同名选项混淆。 */
   description?: string;
@@ -95,7 +97,7 @@ function readPinnedValues(storageKey: string): string[] {
 function filterSelectOptions<T extends string>(options: readonly ZeusSelectOption<T>[], query: string): readonly ZeusSelectOption<T>[] {
   const normalizedQuery = query.trim().toLocaleLowerCase();
   if (!normalizedQuery) return options;
-  return options.filter((option) => `${option.group ?? ''} ${option.label} ${option.searchText ?? ''} ${option.value}`.toLocaleLowerCase().includes(normalizedQuery));
+  return options.filter((option) => `${option.group ?? ''} ${option.label} ${option.badge ?? ''} ${option.searchText ?? ''} ${option.value}`.toLocaleLowerCase().includes(normalizedQuery));
 }
 
 function parseCssPixel(value: string): number {
@@ -553,7 +555,7 @@ export function ZeusSelect<T extends string>(props: ZeusSelectProps<T>) {
               /** 跨供应商置顶使用统一标题，来源仍显示在模型名称下面。 */
               const group = pinned ? props.pinning?.groupLabel : option.group;
               /** 操作文案包含来源，读屏与悬停均能区分同名模型。 */
-              const optionLabel = `${option.description ?? option.group ?? ''} ${option.label}`.trim();
+              const optionLabel = `${option.description ?? option.group ?? ''} ${option.label}${option.badge ? ` ${option.badge}` : ''}`.trim();
               return (
                 <Fragment key={option.value}>
                   {group && (index === 0 || pinned !== pinnedOptions.includes(visibleOptions[index - 1]!) || (!pinned && visibleOptions[index - 1]?.group !== group)) ? (
@@ -592,6 +594,7 @@ export function ZeusSelect<T extends string>(props: ZeusSelectProps<T>) {
                       {option.color ? <span className="zeus-select-option-color" style={{ backgroundColor: option.color }} aria-hidden="true" /> : null}
                       <span className="zeus-select-option-label">
                         {option.label}
+                        {option.badge ? <span className="zeus-select-option-badge">{option.badge}</span> : null}
                         {option.description || (pinned && option.group) ? <small className="zeus-select-option-description">{option.description ?? option.group}</small> : null}
                       </span>
                       <span className="zeus-select-option-check" aria-hidden="true">
@@ -661,7 +664,12 @@ export function ZeusSelect<T extends string>(props: ZeusSelectProps<T>) {
           </span>
         ) : null}
         {selectedOption?.color ? <span className="zeus-select-value-color" style={{ backgroundColor: selectedOption.color }} aria-hidden="true" /> : null}
-        {props.hideSelectedLabel ? null : <span className="zeus-select-value">{props.triggerLabel ?? selectedOption?.label ?? props.value}</span>}
+        {props.hideSelectedLabel ? null : (
+          <span className="zeus-select-value">
+            {props.triggerLabel ?? selectedOption?.label ?? props.value}
+            {selectedOption?.badge ? <span className="zeus-select-option-badge">{selectedOption.badge}</span> : null}
+          </span>
+        )}
         <span className="zeus-select-chevron" aria-hidden="true" />
       </button>
       {popover && portalHost ? createPortal(popover, portalHost) : popover}

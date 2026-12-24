@@ -29,7 +29,7 @@ body,
   --base-shell-rail-button-size: 36px;
   --base-shell-rail-gap: 4px;
   --base-shell-rail-padding-block: 8px;
-  --base-shell-modal-backdrop: rgb(0 0 0 / 10%);
+  --base-shell-modal-backdrop: oklch(18% 0.006 255 / 0.2);
 }
 
 body {

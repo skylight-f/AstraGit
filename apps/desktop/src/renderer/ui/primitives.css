@@ -13,8 +13,8 @@
   --base-motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
   --base-button-motion: 120ms var(--base-motion-ease-out);
   --base-control-danger-focus: 0 0 0 2px color-mix(in oklch, var(--base-control-danger-line) 42%, transparent);
-  --base-overlay-backdrop-bg: oklch(18% 0.006 255 / 0.22);
-  --base-overlay-backdrop-filter: blur(4px) saturate(0.96);
+  --base-overlay-backdrop-bg: oklch(18% 0.006 255 / 0.2);
+  --base-overlay-backdrop-filter: none;
   --base-drawer-section-bg: var(--base-product-panel-muted);
   --base-drawer-action-bg: var(--base-product-panel);
   --base-scrollbar-thumb: oklch(58% 0.004 255 / 0.2);
@@ -1050,6 +1050,20 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
   text-overflow: ellipsis;
 }
 
+.macos-ai-app .zeus-select-option-badge {
+  background: var(--base-interaction-hover);
+  border-radius: 4px;
+  color: var(--base-product-muted);
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: var(--base-type-line-caption);
+  margin-inline-start: var(--base-space-1);
+  padding: 0 var(--base-space-1);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
 .macos-ai-app .zeus-select-option[data-selected='true'] .zeus-select-option-check {
   opacity: 1;
 }
@@ -1077,8 +1091,12 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 }
 
 /* Portal 继承主题变量，透明根层覆盖工作区的实色主题背景。 */
-.zeus-modal-portal-root.macos-ai-app[data-zeus-primitive='modal'] {
+.zeus-modal-portal-root.macos-ai-app.zeus-shell[data-zeus-primitive='modal'] {
   background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   block-size: auto;
   color: var(--base-product-text);
   display: block;
@@ -1094,7 +1112,8 @@ html[data-zeus-theme='dark'] body > .macos-ai-app {
 
 .zeus-modal-portal-root.macos-ai-app[data-zeus-primitive='modal'] .zeus-modal-backdrop {
   animation: none;
-  background: var(--base-shell-modal-backdrop);
+  backdrop-filter: var(--base-overlay-backdrop-filter);
+  background: var(--base-overlay-backdrop-bg);
   display: grid;
   inset: 0;
   padding: clamp(12px, 2.4vw, 20px);
