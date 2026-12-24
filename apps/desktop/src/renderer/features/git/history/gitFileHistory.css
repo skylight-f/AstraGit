@@ -32,6 +32,7 @@
 .git-file-origin-row.is-uncommitted { background:var(--base-product-panel-muted); }
 .git-file-origin-row.is-current { background:var(--base-product-selected); }
 .git-file-origin-row button:focus-visible,.git-file-history-dialog button:focus-visible { outline:2px solid var(--base-control-focus); outline-offset:-2px; }
-.project-git-commit-file-tree .git-commit-file-row { display:flex; min-width:0; align-items:center; }
+.project-git-commit-file-tree .git-commit-file-row { display:flex; min-width:0; align-items:center; gap:8px; padding-inline:8px 4px; }
 .project-git-commit-file-tree .git-commit-file-row > button:first-child { flex:1; min-width:0; }
 .project-git-commit-file-tree .git-commit-file-row > .git-commit-file-menu { display:flex; flex:0 0 24px; width:24px; justify-content:center; padding:4px; }
+.project-git-commit-file-tree .git-commit-file-name[data-deleted] { color:var(--base-text-secondary); text-decoration:line-through; }

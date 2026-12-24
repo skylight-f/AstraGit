@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import { Button } from '../../../ui/Button.js';
 import { VisibleApplicationError, type ApplicationErrorOptions } from '../../../ui/ApplicationErrorDialog.js';
 import { gitFileStagePaths } from '../changes/gitFileStages.js';
-import { GitFileStatusIcon, gitFileStatusCategory } from '../components/GitFileStatusIcon.js';
+import { GitFileStatusIcon, GitFileTypeIcon, gitFileStatusCategory, gitFileStatusLabel } from '../components/GitFileStatusIcon.js';
 import { GitPaneSeparator, GitSidebarSeparator } from '../components/GitPaneSeparator.js';
 
 export function ProjectGitInitialChanges(props: {
@@ -60,12 +60,16 @@ export function ProjectGitInitialChanges(props: {
                       <section className="project-git-stage-panel" aria-label={title}>
                         <header><strong>{title}</strong><span>{paths[stage].length}</span></header>
                         <div className="project-git-stage-scroll">
-                          {paths[stage].map(path => (
-                            <div className="project-git-initial-file" key={path} title={path}>
-                              <GitFileStatusIcon category={conflicts.has(path) ? 'conflict' : gitFileStatusCategory(files.get(path), stage)} zh={zh} />
-                              <span>{path}</span>
-                            </div>
-                          ))}
+                          {paths[stage].map(path => {
+                            const category = conflicts.has(path) ? 'conflict' : gitFileStatusCategory(files.get(path), stage);
+                            return (
+                              <div className="project-git-initial-file" key={path} title={`${path} · ${gitFileStatusLabel(category, zh)}`} data-status={category}>
+                                <GitFileTypeIcon path={path} />
+                                <span>{path}</span>
+                                <GitFileStatusIcon category={category} zh={zh} />
+                              </div>
+                            );
+                          })}
                         </div>
                       </section>
                     </Fragment>

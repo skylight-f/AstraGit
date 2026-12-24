@@ -158,10 +158,14 @@
   padding-inline: 8px;
   font-size: 12px;
 }
-.project-git-initial-file > span:last-child {
+.project-git-initial-file > span:first-of-type {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.project-git-initial-file[data-status='deleted'] > span:first-of-type {
+  color: var(--base-text-secondary);
+  text-decoration: line-through;
 }
 .git-content-toolbar > .git-stash-back {
   margin-inline-start: auto;
@@ -484,6 +488,7 @@
   white-space: nowrap;
 }
 .project-git-change-file-label > strong { font-weight: 600; }
+.project-git-change-file-label[data-deleted] > strong { color: var(--base-text-secondary); text-decoration: line-through; }
 .project-git-change-file-label > small { flex: 1 1 0; color: var(--base-product-muted); font-size: 12px; }
 .macos-ai-app.zeus-shell .project-git-workbench .project-git-browser-layout[hidden],
 .project-git-source-view[hidden] {

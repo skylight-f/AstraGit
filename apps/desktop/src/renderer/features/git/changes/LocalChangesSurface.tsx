@@ -1,6 +1,6 @@
 import { GitLineChanges } from '../diff/GitLineChanges.js';
 import { type GitExternalToolRequest } from '../repository/GitExternalToolDialog.js';
-import { GitFileStatusIcon, gitFileStatusCategory, gitFileStatusLabel } from '../components/GitFileStatusIcon.js';
+import { GitFileStatusIcon, GitFileTypeIcon, gitFileStatusCategory, gitFileStatusLabel } from '../components/GitFileStatusIcon.js';
 import { navigateGitFileRows, pruneGitFileSelection, selectGitFilePaths, type GitFileSelection } from './gitFileSelection.js';
 import { gitFileStagePaths } from './gitFileStages.js';
 import { DotsThreeIcon as DotsThree } from '@phosphor-icons/react/dist/csr/DotsThree';
@@ -521,7 +521,7 @@ function ChangeTreeEntry(props: Parameters<typeof ChangeDirectoryTree>[0] & { no
         data-git-file-select
         style={{ marginLeft: `${props.depth * 13}px` }}
         title={`${props.node.path} · ${statusLabel}`}
-        aria-label={submodule && !conflicted ? props.node.path : `${statusLabel} ${props.node.path}`}
+        aria-label={props.node.path}
         aria-pressed={selected}
         onClick={(event) => props.onSelectRows(event, props.node.path, props.stage, props.visiblePaths())}
         onKeyDown={(event) => {
@@ -531,12 +531,13 @@ function ChangeTreeEntry(props: Parameters<typeof ChangeDirectoryTree>[0] & { no
         }}
         onDoubleClick={(event) => { if (!conflicted && !event.shiftKey && !event.ctrlKey && !event.metaKey) props.onOpenDiff(props.repository, props.node.path, { stage: props.stage }); }}
       >
-        {submodule && !conflicted ? <Folder aria-hidden="true" /> : <GitFileStatusIcon category={category} zh={props.zh} />}
-        <span className="project-git-change-file-label">
+        <GitFileTypeIcon path={props.node.path} submodule={submodule && !conflicted} />
+        <span className="project-git-change-file-label" data-deleted={category === 'deleted' || undefined}>
           <strong>{fileName}</strong>
           {directoryEnd >= 0 ? <small>{props.node.name.slice(0, directoryEnd)}</small> : null}
         </span>
       </button>
+      <GitFileStatusIcon category={category} zh={props.zh} />
       <button
         type="button"
         className="project-git-file-actions"

@@ -1,24 +1,66 @@
-/* 固定大小保留文件名空间，状态色不随选中行或通用文件图标样式改变。 */
-.macos-ai-app.zeus-shell svg.git-file-status-icon {
+/* 文件类型图标沿用 IDE 语义配色；状态徽标固定在行尾，颜色与字母/符号同时表达。 */
+.git-file-type-icon {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
 }
-.git-file-status-icon .git-file-status-background {
-  fill: var(--base-color-status-3);
+.macos-ai-app.zeus-shell svg.git-file-type-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
 }
-.git-file-status-icon[data-status='modified'] .git-file-status-background {
-  fill: #facc15;
+.git-file-type-icon[data-file-type='ts'] { color: light-dark(#3178c6, #4ea7f0); }
+.git-file-type-icon[data-file-type='js'] { color: light-dark(#b58900, #f7df1e); }
+.git-file-type-icon[data-file-type='vue'] { color: light-dark(#2fa473, #42d392); }
+.git-file-type-icon[data-file-type='md'] { color: light-dark(#4a86a8, #79c0ff); }
+.git-file-type-icon[data-file-type='json'] { color: light-dark(#b7791f, #e8b919); }
+.git-file-type-icon[data-file-type='config'] { color: light-dark(#a65e2e, #e2a062); }
+.git-file-type-icon[data-file-type='css'] { color: light-dark(#563d7c, #b18cff); }
+.git-file-type-icon[data-file-type='scss'] { color: light-dark(#c6538c, #f489b8); }
+.git-file-type-icon[data-file-type='html'] { color: light-dark(#d9481f, #ff7b5a); }
+.git-file-type-icon[data-file-type='py'] { color: light-dark(#366b9e, #6aa9e0); }
+.git-file-type-icon[data-file-type='rs'] { color: light-dark(#b7410e, #dea584); }
+.git-file-type-icon[data-file-type='sql'] { color: light-dark(#c2690b, #fbbf24); }
+.git-file-type-icon[data-file-type='pdf'] { color: light-dark(#d93b45, #ff7b7b); }
+.git-file-type-icon[data-file-type='image'] { color: light-dark(#7c4dcc, #b794f4); }
+.git-file-type-icon[data-file-type='archive'] { color: light-dark(#a86b1c, #d9a75b); }
+.git-file-type-icon[data-file-type='text'] { color: light-dark(#6b7280, #9ca3af); }
+.git-file-type-icon[data-file-type='video'] { color: light-dark(#8b35cc, #c084fc); }
+.git-file-type-icon[data-file-type='folder'] { color: light-dark(#d39b00, #f2c94c); }
+.git-file-type-icon[data-file-type='generic'] { color: light-dark(#64748b, #94a3b8); }
+
+.git-file-status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: auto;
+  border-radius: 4px;
+  font-family: var(--base-font-family-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
 }
-.git-file-status-icon:is([data-status='added'], [data-status='untracked'], [data-status='copied']) .git-file-status-background {
-  fill: var(--base-color-status-1);
+.git-file-status-badge:is([data-status='added'], [data-status='untracked'], [data-status='copied']) {
+  background: light-dark(#e6f7e2, color-mix(in srgb, var(--base-color-status-1) 18%, #20232a));
+  color: var(--base-status-success-text);
 }
-.git-file-status-icon:is([data-status='deleted'], [data-status='conflict']) .git-file-status-background {
-  fill: var(--base-color-status-2);
+.git-file-status-badge[data-status='modified'] {
+  background: light-dark(#fff1dc, color-mix(in srgb, var(--base-color-status-3) 20%, #20232a));
+  color: light-dark(#9a430c, var(--base-status-warning-text));
 }
-.git-file-status-icon .git-file-status-symbol {
-  stroke: var(--base-font-color-gy1);
+.git-file-status-badge[data-status='deleted'] {
+  background: light-dark(#ffe8e7, color-mix(in srgb, var(--base-color-status-2) 18%, #20232a));
+  color: var(--base-status-danger-text);
 }
-.git-file-status-icon .git-file-status-symbol [fill='white'] {
-  fill: var(--base-font-color-gy1);
+.git-file-status-badge:is([data-status='renamed'], [data-status='typechange'], [data-status='other']) {
+  background: light-dark(#edf1f6, rgba(255, 255, 255, 0.1));
+  color: light-dark(#45546a, rgba(255, 255, 255, 0.72));
+}
+.git-file-status-badge[data-status='conflict'] {
+  background: var(--base-color-status-2);
+  color: #fff;
 }

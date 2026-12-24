@@ -3,7 +3,7 @@ import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown';
 import { CaretRight } from '@phosphor-icons/react/dist/csr/CaretRight';
 import { Folder } from '@phosphor-icons/react/dist/csr/Folder';
 import type { GitFileStatusSummary, ProjectGitRepositoryWorkbenchItem } from '../../../api/apiClient.js';
-import { GitFileStatusIcon, gitFileStatusCategory, gitFileStatusLabel } from '../components/GitFileStatusIcon.js';
+import { GitFileStatusIcon, GitFileTypeIcon, gitFileStatusCategory, gitFileStatusLabel } from '../components/GitFileStatusIcon.js';
 import { fileStagingState, stagingCheckboxState } from './gitFileStages.js';
 import { repositoryColor } from '../repository/repositoryColor.js';
 
@@ -96,16 +96,17 @@ function SourceChangeTree(props: Props & { conflictPaths: ReadonlySet<string>; c
       const action = staging === 'staged' ? (props.zh ? '取消暂存' : 'Unstage') : staging === 'partial' ? (props.zh ? '暂存剩余改动' : 'Stage remaining changes') : (props.zh ? '暂存' : 'Stage');
       const category = conflicted ? 'conflict' : gitFileStatusCategory(file);
       const submodule = props.repository.snapshot.submodules?.some(module => module.path === file.path);
-      return <div key={file.path} className={`source-git-file${props.focusedPath === file.path ? ' is-active' : ''}`}>
+      return <div key={file.path} className={`source-git-file${props.focusedPath === file.path ? ' is-active' : ''}`} data-status={category}>
         {props.canStage(file) ? <SourceCheckbox label={`${action} ${props.repository.name}/${file.path}`} checked={staging === 'staged'} mixed={staging === 'partial'} disabled={props.disabled} onChange={checked => props.onToggle([file.path], checked)} /> : null}
         <button type="button" data-git-file-select aria-current={props.focusedPath === file.path || undefined}
           onClick={event => { event.currentTarget.focus({ preventScroll: true }); props.onFocus(file.path); }}
           title={`${file.originalPath ? `${file.originalPath} → ` : ''}${file.path} · ${gitFileStatusLabel(category, props.zh)}`}>
-          {submodule && !conflicted ? <Folder aria-hidden="true" /> : <GitFileStatusIcon category={category} zh={props.zh} />}
+          <GitFileTypeIcon path={file.path} submodule={submodule && !conflicted} />
           <span className="source-git-file-name">{props.view === 'flat' ? file.path.slice(file.path.lastIndexOf('/') + 1) : file.path.slice(props.prefix.length)}</span>
           {props.view === 'flat' && file.path.includes('/') ? <span className="source-git-file-directory">{file.path.slice(0, file.path.lastIndexOf('/'))}</span> : null}
         </button>
         {!conflicted && staging === 'partial' && <small className="source-git-partial">{props.zh ? '部分暂存' : 'Partially staged'}</small>}
+        <GitFileStatusIcon category={category} zh={props.zh} />
       </div>;
     })}
   </div>;

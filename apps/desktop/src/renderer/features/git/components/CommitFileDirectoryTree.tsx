@@ -1,4 +1,4 @@
-import { GitFileStatusIcon, gitFileStatusLabel } from './GitFileStatusIcon.js';
+import { GitFileStatusIcon, GitFileTypeIcon, gitFileStatusLabel } from './GitFileStatusIcon.js';
 import { DotsThreeIcon as DotsThree } from '@phosphor-icons/react/dist/csr/DotsThree';
 import { GitContextMenu } from './GitContextMenu.js';
 import { useMemo, useState, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -64,14 +64,15 @@ function CommitFileTreeEntry(props: Parameters<typeof CommitFileDirectoryTree>[0
         onClick={() => props.onSelect(path)}
         onDoubleClick={() => props.onOpen(path)}
       >
-        <GitFileStatusIcon category={category} zh={props.zh} />
-        <span className="git-commit-file-name">{name}</span>
+        <GitFileTypeIcon path={path} />
+        <span className="git-commit-file-name" data-deleted={category === 'deleted' || undefined}>{name}</span>
         <span className="git-commit-file-counts">
           {fileKind && <small className="git-commit-file-kind">{fileKind}</small>}
           {stats.additions > 0 && <span className="is-addition">+{stats.additions}</span>}
           {stats.deletions > 0 && <span className="is-deletion">−{stats.deletions}</span>}
         </span>
       </button>
+      <GitFileStatusIcon category={category} zh={props.zh} />
       {props.onHistory ? <button type="button" className="git-commit-file-menu" aria-label={`${props.zh ? '文件操作' : 'File actions'} · ${path}`} aria-haspopup="menu" onClick={event => props.onMenu(path, event)}><DotsThree aria-hidden="true" /></button> : null}
     </SelectableRow>
   );
