@@ -8,6 +8,7 @@ import { readCachedProjectGitWorkbench, requestProjectGitWorkbench } from '../gi
 import { ZeusSelect } from '../../ui/ZeusSelect.js';
 import { ModelSelect } from '../models/ModelSelect.js';
 import type { GitCommitModelOption } from '../git/api/gitApiClient.js';
+import { copyText } from '../../ui/clipboard.js';
 import { Button } from '../../ui/Button.js';
 import { formatCodeReviewMarkdown } from './codeReviewMarkdown.js';
 import type { WorkspaceSearchDestination } from '../search/workspaceSearchState.js';
@@ -135,7 +136,7 @@ export function CodeReviewPanel({ client, project, zh, active, modelSettingsRevi
     if (!report || busy || copyStatus === 'copying') return;
     setCopyStatus('copying');
     try {
-      await navigator.clipboard.writeText(formatCodeReviewMarkdown(report, project.name, zh, { completed, stale }));
+      await copyText(formatCodeReviewMarkdown(report, project.name, zh, { completed, stale }));
       if (mounted.current) setCopyStatus('copied');
     } catch {
       if (mounted.current) setCopyStatus('error');

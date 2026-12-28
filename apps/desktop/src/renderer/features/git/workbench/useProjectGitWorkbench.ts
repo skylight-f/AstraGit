@@ -15,6 +15,7 @@ import type { SourceCommitUnit } from '../changes/sourceGitState.js';
 import type { SourceCommitCommands } from '../changes/ProjectSourceChanges.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GitCommitOptions, GitHistorySearchCommit, GitHistorySearchField, GitStagePreview, ProjectGitAction, ProjectGitActionResponse, ProjectGitCommitDetail, ProjectGitRepositorySnapshot, ProjectGitRepositoryWorkbenchItem, ProjectGitWorkbenchSnapshot } from '../../../api/apiClient.js';
+import { copyText } from '../../../ui/clipboard.js';
 import { reportApplicationError, type ApplicationErrorOptions } from '../../../ui/ApplicationErrorDialog.js';
 import type { GitInteractiveRebaseRequest } from '../history/GitInteractiveRebaseDialog.js';
 import type { GitBranchManagementRequest } from '../branches/GitBranchManagementDialog.js';
@@ -698,7 +699,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
     try {
       if (props.project.ssh) {
         const location = await props.client.loadSshWorkspaceFileLocation(props.project.id, repository.id, path, intent);
-        await navigator.clipboard.writeText(location.path);
+        await copyText(location.path);
         return;
       }
       const launch = window.astraGit?.performFileAction;
@@ -725,7 +726,6 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
     }
     const contextRepository = repositories.find((item) => item.id === target.repositoryId);
     if (!contextRepository) return;
-    const copy = (text: string) => navigator.clipboard.writeText(text);
     const label = (cn: string, en: string) => (zh ? cn : en);
     let menuTitle = target.ref || contextRepository.name;
     const items: GitMenuItem[] = [];
@@ -845,7 +845,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
           !tracked.length,
         );
       }
-      if (target.kind !== 'stage') items.push({ label: multiple ? label('复制所选相对路径', 'Copy selected relative paths') : label('复制相对路径', 'Copy relative path'), run: () => copy(target.kind === 'file' ? stagePaths.join('\n') : target.ref) });
+      if (target.kind !== 'stage') items.push({ label: multiple ? label('复制所选相对路径', 'Copy selected relative paths') : label('复制相对路径', 'Copy relative path'), run: () => copyText(target.kind === 'file' ? stagePaths.join('\n') : target.ref) });
     } else if (target.kind === 'local' || target.kind === 'remote') {
       const current = target.kind === 'local' && !repository.snapshot.detached && repository.snapshot.branch === target.ref;
       const reference = `refs/${target.kind === 'local' ? 'heads' : 'remotes'}/${target.ref}`;
@@ -883,14 +883,14 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
         items.push({ label: label('设置上游分支…', 'Set upstream branch…'), disabled: busy !== null || !repository.snapshot.localBranchHeads?.[target.ref], run: () => setBranchManagement({ kind: 'upstream', repository, branchName: target.ref }) });
         items.push({ label: label('取消上游跟踪…', 'Unset upstream…'), disabled: busy !== null || !repository.snapshot.branchUpstreamRefs?.[target.ref], run: () => setBranchManagement({ kind: 'upstream', repository, branchName: target.ref, initialUpstreamRef: null }) });
       }
-      items.push({ label: label('复制分支名', 'Copy branch name'), run: () => copy(target.ref) });
+      items.push({ label: label('复制分支名', 'Copy branch name'), run: () => copyText(target.ref) });
       items.push({ label: label('导出此版本源码存档…', 'Archive source at this revision…'), run: () => setArchiveRequest({ repository, revision: reference }) });
     } else if (target.kind === 'commit' && target.commits && target.commits.length > 1) {
       const commits = [...target.commits]; menuTitle = label(`已选 ${commits.length} 个提交`, `${commits.length} selected commits`);
       items.push({ label: label('拣选所选提交…', 'Cherry-pick selected commits…'), disabled: busy !== null || Boolean(repository.snapshot.integrationState), run: () => setReplaySeriesRequest({ repository, revisions: commits }) });
       if (commits.length === 2) items.push({ label: label('比较所选两个提交…', 'Compare selected commits…'), run: () => openDiffWindow(repository, '', { revisions: [commits[1]!, commits[0]!] }) });
       items.push({ label: label('导出所选提交序列…', 'Export selected commit series…'), disabled: busy !== null, run: () => setPatchRequest({ repository, mode: 'export', scope: 'series', revisions: commits }) });
-      items.push({ label: label('复制所选提交哈希', 'Copy selected commit hashes'), run: () => copy(commits.join('\n')) });
+      items.push({ label: label('复制所选提交哈希', 'Copy selected commit hashes'), run: () => copyText(commits.join('\n')) });
     } else if (target.kind === 'commit' || target.kind === 'tag') {
       const revision = target.kind === 'tag' ? `refs/tags/${target.ref}` : target.ref;
       items.push({ label: label('导出此版本源码存档…', 'Archive source at this revision…'), run: () => setArchiveRequest({ repository, revision }) });
@@ -930,15 +930,15 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
       if (target.kind === 'tag') {
         items.push({ label: label('管理、推送或删除此标签…', 'Manage, push or delete this tag…'), disabled: busy !== null, run: () => setTagRequest({ repository, tagName: target.ref }) });
       }
-      items.push({ label: target.kind === 'tag' ? label('复制标签名', 'Copy tag name') : label('复制提交哈希', 'Copy commit hash'), run: () => copy(target.ref) });
+      items.push({ label: target.kind === 'tag' ? label('复制标签名', 'Copy tag name') : label('复制提交哈希', 'Copy commit hash'), run: () => copyText(target.ref) });
       const commit = repository.snapshot.recentCommits.find((item) => item.hash === target.ref);
-      if (commit) items.push({ label: label('复制提交说明', 'Copy commit message'), run: () => copy(commit.subject) });
+      if (commit) items.push({ label: label('复制提交说明', 'Copy commit message'), run: () => copyText(commit.subject) });
     } else if (target.kind === 'stash') {
       const stash = repository.snapshot.stashes.find(entry => entry.ref === target.ref);
       if (!stash) return;
       items.push({ label: label('应用贮藏…', 'Apply stash…'), disabled: busy !== null, run: () => confirmApplyStash(repository, stash) });
       action(label('删除贮藏…', 'Drop stash…'), { type: 'drop_stash', stashRef: target.ref }, label('将永久删除该贮藏，无法撤销。', 'Permanently delete this stash. This cannot be undone.'), true);
-      items.push({ label: label('复制贮藏引用', 'Copy stash reference'), run: () => copy(target.ref) });
+      items.push({ label: label('复制贮藏引用', 'Copy stash reference'), run: () => copyText(target.ref) });
     } else {
       items.push({ label: label('标签管理…', 'Manage tags…'), disabled: busy !== null, run: () => setTagRequest({ repository }) });
       items.push({ label: label('导入补丁…', 'Import patch…'), disabled: busy !== null, run: () => setPatchRequest({ repository, mode: 'import' }) });
@@ -999,7 +999,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
           setStashRepositoryId(repository.id);
         },
       });
-      items.push({ label: label('复制仓库名称', 'Copy repository name'), run: () => copy(repository.name) });
+      items.push({ label: label('复制仓库名称', 'Copy repository name'), run: () => copyText(repository.name) });
     }
     setContextMenu({ ...position, anchor, title: menuTitle, items, target });
   }

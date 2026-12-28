@@ -25,6 +25,7 @@ import { SourceRepositoryControls } from './SourceRepositoryControls.js';
 import { GitOperationStopButton } from '../components/GitOperationProgress.js';
 import { GitPaneSeparator, GitSidebarSeparator } from '../components/GitPaneSeparator.js';
 import type { BusyState, ExecutionOutcome } from '../workbench/gitWorkbenchTypes.js';
+import { copyText } from '../../../ui/clipboard.js';
 import { reportApplicationError, VisibleApplicationError } from '../../../ui/ApplicationErrorDialog.js';
 import { gitConflictMessage, gitFailureText, gitFailureTitle, gitOperationBusyState, gitPostActionRefreshError } from '../workbench/gitOperationFeedback.js';
 import './sourceGit.css';
@@ -412,7 +413,7 @@ export function ProjectSourceChanges(props: {
     return [
       { label: label('查看差异', 'View diff'), run: () => previewStash(repository.id, stash) },
       { label: label('应用贮藏…', 'Apply stash…'), disabled: locked, run: () => confirmApplyStash(repository, stash) },
-      { label: label('复制贮藏引用', 'Copy stash reference'), run: () => navigator.clipboard.writeText(stash.ref) },
+      { label: label('复制贮藏引用', 'Copy stash reference'), run: () => copyText(stash.ref) },
       confirmAction(label('删除贮藏', 'Drop stash'), label('将永久删除这条贮藏。', 'This permanently deletes the selected stash.'), { type: 'drop_stash', ...target }, true),
     ];
   }
