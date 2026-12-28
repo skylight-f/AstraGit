@@ -4,7 +4,7 @@ import { MenuSurface } from '../../../ui/MenuSurface.js';
 import { MotionPresence } from '../../../ui/MotionPresence.js';
 import { GitHistoryTable } from './GitHistoryTable.js';
 import { GitPaneSeparator } from '../components/GitPaneSeparator.js';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/csr/GitBranch';
@@ -56,8 +56,10 @@ export function GitLogSurface(props: {
   onReplay: (repository: ProjectGitRepositoryWorkbenchItem, kind: 'cherry_pick' | 'revert', revision: string, mainline?: number) => void;
 }) {
   const [selection, setSelection] = useState<GitFileSelection & { scope: string }>({ scope: props.selectionScope, selectedPaths: props.selectedCommitHash ? [props.selectedCommitHash] : [], anchor: props.selectedCommitHash || null });
-  const ordered = props.commits.map(item => item.commit.hash);
-  const selectedHashes = selection.scope === props.selectionScope ? pruneGitFileSelection(selection.selectedPaths, ordered) : [];
+  const graphCommits = useMemo(() => props.commits.map(item => item.commit), [props.commits]);
+  const ordered = useMemo(() => graphCommits.map(commit => commit.hash), [graphCommits]);
+  const selectedHashes = useMemo(() => selection.scope === props.selectionScope ? pruneGitFileSelection(selection.selectedPaths, ordered) : [], [selection, props.selectionScope, ordered]);
+  const selectedSet = useMemo(() => new Set(selectedHashes), [selectedHashes]);
   const singleDetail = selectedHashes.length === 1 && props.commitDetail?.commit.hash === selectedHashes[0] ? props.commitDetail : null;
   const parentComparison = useGitCommitParentComparison({ projectId: props.projectId, repositoryId: props.selectedRepository?.id, detail: singleDetail, client: props.client });
   const detail = parentComparison.detail;
@@ -118,10 +120,10 @@ export function GitLogSurface(props: {
           </button>
         ) : null}
       </>}>
-        <CommitGraph commits={props.commits.map(({ commit }) => commit)} />
+        <CommitGraph commits={graphCommits} />
         {props.commits.length === 0 && !props.historyLoading && !props.historyError ? <p role="status">{props.zh ? '所选历史范围没有匹配的提交，请调整条件或刷新范围。' : 'No commits match in this history scope. Adjust the search or refresh the scope.'}</p> : null}
         {props.commits.map(({ repository, commit }) => {
-          const selected = repository.id === props.selectedRepository?.id && selectedHashes.includes(commit.hash);
+          const selected = repository.id === props.selectedRepository?.id && selectedSet.has(commit.hash);
           const focused = selected && commit.hash === props.selectedCommitHash;
           return (
             <button

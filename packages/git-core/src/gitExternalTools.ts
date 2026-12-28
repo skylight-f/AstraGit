@@ -62,13 +62,16 @@ function config(raw: string) {
   for (const row of raw.split('\0').filter(Boolean)) { const split = row.indexOf('\n'); result.set(split < 0 ? row : row.slice(0, split), split < 0 ? '' : row.slice(split + 1)); }
   return result;
 }
-async function settings(cwd: string, runtime: Pick<Runtime, 'signal' | 'env' | 'redact'>, withHelp = true) {
+async function settings(cwd: string, runtime: Pick<Runtime, 'signal' | 'env' | 'redact'>, kinds: GitExternalToolKind[] = ['diff', 'merge']) {
   const reader = new GitHistoryReader(cwd, runtime); await reader.initialize();
   const read = (args: string[]) => reader.run(['config', ...args, '--null', '--get-regexp', configPattern], undefined, undefined, undefined, [0, 1]).then(value => value.toString('utf8'));
-  const [localRaw, globalRaw, allRaw] = await Promise.all([read(['--local', '--no-includes']), read(['--global', '--no-includes']), read(['--includes'])]);
+  const [localRaw, globalRaw, allRaw, helpPages] = await Promise.all([
+    read(['--local', '--no-includes']), read(['--global', '--no-includes']), read(['--includes']),
+    Promise.all(kinds.map(async kind => ({ kind, help: await reader.text([kind === 'diff' ? 'difftool' : 'mergetool', '--tool-help']) }))),
+  ]);
   const local = config(localRaw); const global = config(globalRaw); const all = config(allRaw); const tools: GitExternalToolSettings['tools'] = [];
-  if (withHelp) for (const kind of ['diff', 'merge'] as const) {
-    const help = await reader.text([kind === 'diff' ? 'difftool' : 'mergetool', '--tool-help']); let available = true; let customSection = false;
+  for (const { kind, help } of helpPages) {
+    let available = true; let customSection = false;
     for (const row of help.split('\n')) {
       if (row.trim() === 'user-defined:') { customSection = true; continue; }
       if (row.includes('not currently available:')) { available = false; customSection = false; }
@@ -103,7 +106,7 @@ export function parseGitExternalToolConfiguration(value: unknown): GitExternalTo
   return { ...(input.inheritSelection !== undefined ? { inheritSelection: input.inheritSelection as boolean } : {}), scope: input.scope, kind: input.kind, toolName: input.toolName, command: input.command as string | null, executable: input.executable as string | null, ...(input.keepBackup !== undefined ? { keepBackup: input.keepBackup as boolean | null } : {}) };
 }
 export async function configureGitExternalTool(cwd: string, input: GitExternalToolConfiguration, expected: string, runtime: Runtime, run: Run) {
-  const value = parseGitExternalToolConfiguration(input); const current = await settings(cwd, runtime, false);
+  const value = parseGitExternalToolConfiguration(input); const current = await settings(cwd, runtime, []);
   if (!expected || expected !== current.output.fingerprint) throw fail('CHANGED', '工具配置已变化，请重新载入设置后核对。');
   const namespace = `${value.kind}tool.${value.toolName}`; const owned = value.scope === 'local' ? current.local : current.global;
   const changes: Array<[string, string | null]> = value.inheritSelection ? [[`${value.kind}.tool`, null]] : [[`${value.kind}.tool`, value.toolName], [`${namespace}.cmd`, value.command], [`${namespace}.path`, value.executable]];
@@ -139,7 +142,7 @@ async function identity(reader: GitHistoryReader) {
   return { headSha: head, branch: branch.toString('utf8').replace(/\r?\n$/u, ''), indexPath: indexPath.replace(/\r?\n$/u, ''), fingerprint: hash([root, head, branch.toString('base64'), index.toString('base64'), flags.toString('base64'), markers]) };
 }
 async function prepare(cwd: string, value: unknown, runtime: Runtime) {
-  const input = parseGitExternalToolInput(value); const current = await settings(cwd, runtime); const { reader } = current; const initial = await identity(reader);
+  const input = parseGitExternalToolInput(value); const current = await settings(cwd, runtime, [input.mode]); const { reader } = current; const initial = await identity(reader);
   const toolName = input.toolName ?? current.output.selected[input.mode];
   if (!toolNameValid(toolName)) throw fail('REQUIRED', '请先在外部工具设置中选择工具。');
   const tool = current.output.tools.find(item => item.kind === input.mode && item.name === toolName);
@@ -196,7 +199,7 @@ async function prepare(cwd: string, value: unknown, runtime: Runtime) {
     copies.push({ path, before: before.bytes, after: after.bytes }); signatures.push([path, sources.map(source => [source.name, source.label, source.blob, source.inline, source.missing, source.mode]), before.mode, after.mode, bytesHash(before.bytes), bytesHash(after.bytes)]);
     files.push({ path, beforeBytes: before.bytes.length, afterBytes: after.bytes.length, beforeLabel: sourceLabel(sources[0]!.label), afterLabel: sourceLabel(sources[1]!.label) });
   }
-  if ((await identity(reader)).fingerprint !== initial.fingerprint || (await settings(cwd, runtime, false)).output.fingerprint !== current.output.fingerprint) throw fail('CHANGED', '仓库或工具配置在读取期间发生变化，请重新预览。');
+  if ((await identity(reader)).fingerprint !== initial.fingerprint || (await settings(cwd, runtime, [])).output.fingerprint !== current.output.fingerprint) throw fail('CHANGED', '仓库或工具配置在读取期间发生变化，请重新预览。');
   const preview: GitExternalToolPreview = { fingerprint: hash([initial.fingerprint, input, fixed, toolName, current.output.fingerprint, signatures]), input, toolName, command: runtime.redact?.(current.all.get(`${input.mode}tool.${toolName}.cmd`) ?? '') || null, headSha: initial.headSha, branch: initial.branch, files };
   return { preview, copies, initial, reader, settings: current.output };
 }

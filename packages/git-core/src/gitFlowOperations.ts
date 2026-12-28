@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { GitHistoryReader } from './gitFileHistory.js';
+import { join } from 'node:path';
+import { GitHistoryReader, readGitPaths } from './gitFileHistory.js';
 import { fingerprint as repositoryFingerprint } from './gitPatchOperations.js';
 import { resolveGitFlowTool } from './gitFlowTool.js';
 
@@ -71,18 +71,19 @@ function configValues(raw: string) {
   for (const record of raw.split('\0').filter(Boolean)) { const index = record.indexOf('\n'); values.set(index < 0 ? record : record.slice(0, index), index < 0 ? 'true' : record.slice(index + 1)); }
   return values;
 }
-async function optionalFile(reader: GitHistoryReader, cwd: string, name: string) {
-  const path = resolve(cwd, (await reader.text(['rev-parse', '--git-path', name])).replace(/\r?\n$/u, ''));
+async function optionalFile(path: string) {
   try { const info = await lstat(path); return info.isDirectory() ? { directory: true, mtime: info.mtimeMs, ctime: info.ctimeMs } : { bytes: (await readFile(path)).toString('base64') }; }
   catch (error) { if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return null; throw error; }
 }
 async function inspect(cwd: string, runtime: Runtime) {
   const reader = new GitHistoryReader(cwd, runtime); await reader.initialize();
-  const [rawConfig, rawRefs, rawStatus, modified, rawWorktrees] = await Promise.all([
+  const markers = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer'];
+  const [rawConfig, rawRefs, rawStatus, modified, rawWorktrees, paths] = await Promise.all([
     reader.text(['config', '--null', '--list', '--includes']),
     reader.text(['for-each-ref', '--format=%(refname)%00%(objectname)%00%(symref)%00', 'refs/heads', 'refs/remotes', 'refs/tags']),
     reader.run(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none']),
     reader.run(['ls-files', '-z', '--modified', '--others', '--exclude-standard']), reader.text(['worktree', 'list', '--porcelain', '-z']),
+    readGitPaths(cwd, reader, [...markers, '.gitflow/MERGE_BASE']),
   ]);
   const config = configValues(rawConfig); const refs = new Map<string, string>();
   for (const record of rawRefs.split('\n').filter(Boolean)) { const fields = record.split('\0'); if (fields.length !== 4 || !/^[a-f0-9]{40,64}$/u.test(fields[1]!)) throw fail('READ', 'Git 返回了不完整的分支或标签清单。'); if (!fields[2]) refs.set(fields[0]!, fields[1]!); }
@@ -90,8 +91,8 @@ async function inspect(cwd: string, runtime: Runtime) {
   if (changedPaths.length > 20_000) throw fail('TOO_LARGE', '当前更改文件超过 20000 个，请先缩小或提交、贮藏更改后再执行 Git Flow。');
   const files = await repositoryFingerprint(cwd, changedPaths, reader, runtime);
   const integration: Array<[string, unknown]> = [];
-  for (const key of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer']) { const value = await optionalFile(reader, cwd, key); if (value) integration.push([key, value]); }
-  const recovery = await optionalFile(reader, cwd, '.gitflow/MERGE_BASE');
+  for (const key of markers) { const value = await optionalFile(paths.get(key)!); if (value) integration.push([key, value]); }
+  const recovery = await optionalFile(paths.get('.gitflow/MERGE_BASE')!);
   const remoteKey = digest(rawConfig.split('\0').filter(record => /^(?:remote\.|url\.|core\.sshcommand\n|gitflow\.origin\n)/u.test(record)));
   return { reader, config, rawConfig, remoteKey, refs, status: decode(rawStatus), changedPaths, integration, files, worktrees: rawWorktrees, key: digest([await realpath(cwd), rawConfig, rawRefs, rawStatus.toString('base64'), files.fingerprint, integration, recovery, rawWorktrees]) };
 }

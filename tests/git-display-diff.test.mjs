@@ -7,11 +7,12 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 import { buildGitPatchExport, getGitDiff, getProjectGitRepositorySnapshot, getProjectGitCommitDetail, getProjectGitComparisonDiff, readSelectedGitCommitChanges, parseGitUnifiedDiff } from '../packages/git-core/dist/index.js';
 import { startGitServer } from '../packages/git-server/dist/index.js';
-import { ProjectGitWorkbenchService } from '../packages/git-server/dist/projectGitWorkbenchService.js';
+import { ProjectGitWorkbenchService, stableRepositoryId } from '../packages/git-server/dist/projectGitWorkbenchService.js';
 import { createFileSecretStore } from '../packages/git-server/dist/securityCore.js';
 import { createDashboardClientLike } from '../apps/desktop/src/renderer/api/clientBootstrap.ts';
 import { gitDiffFileVersions, gitDiffUnavailableMessage } from '../apps/desktop/src/renderer/features/git/diff/gitDiffFeedback.ts';
-import { gitDiffReader, gitDisplayDiffOptions, readGitDisplayDiff } from '../packages/git-core/dist/gitDiffReader.js';
+import { gitDiffReader, gitDisplayDiffOptions, readGitDisplayDiff, readWorkspaceGitDiffsAtRoot } from '../packages/git-core/dist/gitDiffReader.js';
+import { GitHistoryReader } from '../packages/git-core/dist/gitFileHistory.js';
 
 const exec = promisify(execFile);
 async function fixture(t, files = { 'file.txt': 'base\n' }, unborn = false) {
@@ -115,9 +116,59 @@ test('merge history uses an explicit first-parent comparison and stash detail in
   assert.equal(await f.git('config', 'diff.srcPrefix'), 'custom-source/');
 });
 
+test('workspace diff preserves untracked order across batches and stops after a failed batch', async t => {
+  const paths = ['README.md', 'package.json', 'LICENSE', 'tsconfig.json'];
+  const read = (files, signal) => readWorkspaceGitDiffsAtRoot(process.cwd(), () => ({
+    fileStatuses: files.map(path => ({ indexStatus: '?', path })), clean: false, conflictFiles: [],
+  }), { signal });
+  const run = GitHistoryReader.prototype.run;
+  const visited = [];
+  t.mock.method(GitHistoryReader.prototype, 'run', async function (args, ...options) {
+    if (!args.includes('--no-index')) return Buffer.alloc(0);
+    visited.push(args.at(-1));
+    return run.call(this, args, ...options);
+  });
+  const { diff } = await read(paths);
+  assert.equal(diff.unavailableReason, undefined);
+  assert.deepEqual(diff.fileDiffs.map(file => file.newPath), paths);
+  assert.ok(diff.fileDiffs.every(file => file.stage === 'untracked'));
+  visited.length = 0;
+  const unsupported = ['apps', ...paths];
+  const failed = await read(unsupported);
+  assert.equal(failed.diff.unavailableReason, 'unsupported_files');
+  assert.deepEqual(failed.diff.files, unsupported);
+  assert.ok(!visited.includes(paths.at(-1)));
+  await assert.rejects(read(paths, AbortSignal.abort()), { name: 'AbortError' });
+});
+
+test('workbench path reads reject stale, mismatched and out-of-project repository hints', async () => {
+  const project = { id: 'current', name: 'AstraGit', localPath: process.cwd() };
+  const service = new ProjectGitWorkbenchService({ getLocalById: () => project });
+  await assert.rejects(service.loadHistory(project.id, ' ', 0), { code: 'ASTRAGIT_REPOSITORY_REQUIRED' });
+  for (const [id, path] of [
+    [stableRepositoryId(project.id, 'apps'), 'apps'],
+    [stableRepositoryId('another', '.'), '.'],
+    [stableRepositoryId(project.id, '..'), '..'],
+  ]) {
+    service.rememberRepositoryPath(id, path);
+    await assert.rejects(service.loadHistory(project.id, id, 0), { code: 'ASTRAGIT_REPOSITORY_NOT_FOUND' });
+  }
+});
+
+test('parallel patch metadata failures remain distinct from unavailable or cancelled patch bodies', async () => {
+  const broken = new Error('unable to read names');
+  const reader = { runtime: {}, async run() { throw Object.assign(new Error('too large'), { code: 'ASTRAGIT_GIT_FILE_HISTORY_TOO_LARGE' }); } };
+  await assert.rejects(readGitDisplayDiff(reader, ['diff'], Promise.reject(broken)), error => error === broken);
+  const result = await readGitDisplayDiff(reader, ['diff'], Promise.resolve(['file.txt']));
+  assert.equal(result.unavailableReason, 'too_large');
+  assert.deepEqual(result.files, ['file.txt']);
+  reader.runtime.signal = AbortSignal.abort();
+  await assert.rejects(readGitDisplayDiff(reader, ['diff'], ['file.txt']), { message: 'too large' });
+});
+
 test('closing the workbench cancels pending stash detail reads', async t => {
   const workbench = new ProjectGitWorkbenchService();
-  t.mock.method(workbench, 'resolveRepository', (_projectId, _repositoryId, signal) => {
+  t.mock.method(workbench, 'resolveReadPath', (_projectId, _repositoryId, signal) => {
     assert.ok(signal);
     return new Promise((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true });

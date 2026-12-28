@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, open, readFile, readlink, realpath, rename, rm } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { devNull } from 'node:os';
-import { GitHistoryReader } from './gitFileHistory.js';
+import { GitHistoryReader, readGitPaths } from './gitFileHistory.js';
 
 export interface GitLfsChange {
   operation: 'install' | 'track' | 'untrack' | 'fetch' | 'pull' | 'push';
@@ -65,21 +65,25 @@ function json(raw: string) { try { const value = JSON.parse(raw) as unknown; if 
 async function repositoryState(cwd: string, runtime: Runtime) {
   cwd = await realpath(cwd);
   const reader = new GitHistoryReader(cwd, runtime); await reader.initialize();
-  const [headSha, branchBytes, config, index, flags, remotes, hookRaw] = await Promise.all([
+  const markers = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer'];
+  const hookNames = ['hooks/pre-push', 'hooks/post-checkout', 'hooks/post-commit', 'hooks/post-merge'];
+  const [headSha, branchBytes, config, index, flags, remotes, paths, versionBytes] = await Promise.all([
     reader.revision(), reader.run(['symbolic-ref', '--quiet', '--short', 'HEAD'], undefined, undefined, undefined, [0, 1]),
-    reader.text(['config', '--null', '--list', '--includes']), reader.text(['ls-files', '--stage', '-z']), reader.text(['ls-files', '-v', '-z']), reader.text(['remote']), reader.text(['rev-parse', '--git-path', 'hooks/pre-push']),
+    reader.text(['config', '--null', '--list', '--includes']), reader.text(['ls-files', '--stage', '-z']), reader.text(['ls-files', '-v', '-z']), reader.text(['remote']),
+    readGitPaths(cwd, reader, [...markers, ...hookNames]),
+    reader.run(['config', '--local', '--get', 'lfs.repositoryformatversion'], undefined, undefined, undefined, [0, 1]),
   ]);
-  const hookPath = resolve(cwd, hookRaw.replace(/\r?\n$/u, ''));
+  const hookPath = paths.get('hooks/pre-push')!;
   const integration: unknown[] = [];
-  for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer']) {
-    const path = resolve(cwd, (await reader.text(['rev-parse', '--git-path', name])).replace(/\r?\n$/u, '')); const entry = await stat(path);
+  for (const name of markers) {
+    const path = paths.get(name)!; const entry = await stat(path);
     if (entry) integration.push([name, entry.isDirectory() ? { mtime: entry.mtimeMs, ctime: entry.ctimeMs } : await fileIdentity(path)]);
   }
   const hook = await fileIdentity(hookPath);
-  const localVersion = utf8(await reader.run(['config', '--local', '--get', 'lfs.repositoryformatversion'], undefined, undefined, undefined, [0, 1])).trim();
+  const localVersion = utf8(versionBytes).trim();
   const hooks: unknown[] = [];
-  for (const name of ['pre-push', 'post-checkout', 'post-commit', 'post-merge']) {
-    const path = resolve(cwd, (await reader.text(['rev-parse', '--git-path', 'hooks/' + name])).replace(/\r?\n$/u, '')); hooks.push([path, await fileIdentity(path)]);
+  for (const name of hookNames) {
+    const path = paths.get(name)!; hooks.push([path, path === hookPath ? hook : await fileIdentity(path)]);
   }
   return { reader, headSha, branch: utf8(branchBytes).replace(/\r?\n$/u, ''), config, index, flags, remotes: remotes.split(/\r?\n/u).filter(Boolean), hook, hookPath, hooks, localVersion, integration };
 }

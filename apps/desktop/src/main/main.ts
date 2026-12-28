@@ -69,6 +69,12 @@ const isWindows = process.platform === 'win32';
 /** Windows 主窗口标题栏高度与 Astra / VS Code 保持一致。 */
 const WINDOWS_TITLEBAR_HEIGHT = 40;
 
+function systemLanguage(): DesktopMenuState['language'] {
+  // Electron 的界面语言可能回退到英文，优先使用操作系统的首选语言。
+  const locale = app.getPreferredSystemLanguages()[0] || app.getLocale();
+  return /^zh(?:[-_]|$)/i.test(locale) ? 'zh-CN' : 'en-US';
+}
+
 /** 原生窗口按钮颜色跟随当前明暗外观。 */
 function windowsTitleBarSymbolColor(): string {
   return nativeTheme.shouldUseDarkColors ? '#f4f4f5' : '#27272a';
@@ -142,7 +148,7 @@ function keepSettingsWindowOnTop(window: ElectronBrowserWindow): void {
 }
 
 async function initializeUpdates(): Promise<void> {
-  updateLanguage = app.getLocale().startsWith('zh') ? 'zh-CN' : 'en-US';
+  updateLanguage = systemLanguage();
   homebrewUpdates = createHomebrewUpdateController({
     helperPath: isWindows ? undefined : nativeUpdateProgressHelperPath(), language: () => updateLanguage,
     currentVersion: app.getVersion(), loadUpdateStatus: releaseUpdate.check, direct: releaseUpdate,
@@ -329,7 +335,7 @@ async function loadMainWindow(): Promise<void> {
     const invoke = (command: DesktopMenuCommand) => {
       if (!contents.isDestroyed()) contents.send('astragit:desktop-menu-command', command);
     };
-    let language: DesktopMenuState['language'] = app.getLocale().startsWith('zh') ? 'zh-CN' : 'en-US';
+    let language: DesktopMenuState['language'] = systemLanguage();
     const install = (enabled: DesktopMenuCommand[]) => {
       Menu.setApplicationMenu(Menu.buildFromTemplate(desktopMenuTemplate({ language, enabled }, { platform, development }, invoke)));
       if (platform === 'win32') window.setMenuBarVisibility(false);
@@ -410,7 +416,7 @@ async function loadMainWindow(): Promise<void> {
   ipcMain.handle('astragit:get-bootstrap', () => ({
     baseUrl: config.baseUrl,
     apiToken: config.apiToken,
-    language: app.getLocale().startsWith('zh') ? 'zh-CN' : 'en-US',
+    language: systemLanguage(),
     customTitlebar: process.platform === 'darwin',
     development,
     platform: process.platform,
@@ -522,7 +528,7 @@ async function openSettingsWindow(section: SettingsWindowSection = 'general'): P
   const area = mainWindow && !mainWindow.isDestroyed() ? screen.getDisplayMatching(anchor).workArea : screen.getPrimaryDisplay().workArea;
   const x = Math.max(area.x, Math.min(anchor.x + Math.round((anchor.width - width) / 2), area.x + area.width - width));
   const y = Math.max(area.y, Math.min(anchor.y + Math.round((anchor.height - height) / 2), area.y + area.height - height));
-  const zh = app.getLocale().startsWith('zh');
+  const zh = systemLanguage() === 'zh-CN';
   const window = new BrowserWindow({
     x, y, width, height, minWidth: 720, minHeight: 520,
     alwaysOnTop: true,
@@ -595,7 +601,7 @@ app.whenReady().then(async () => {
   console.error('[AstraGit] 启动失败', error);
   shuttingDown = true;
   try {
-    const language = app.getLocale().startsWith('zh') ? 'zh-CN' : 'en-US';
+    const language = systemLanguage();
     const explanation = describeUserFacingError(error, language);
     dialog.showErrorBox(language === 'zh-CN' ? 'AstraGit 无法启动' : 'AstraGit failed to start', [explanation.message, explanation.details].filter(Boolean).join('\n\n'));
   } catch { /* 启动失败的次级错误不再打扰用户。 */ }
@@ -621,7 +627,7 @@ app.on('before-quit', (event) => {
     if (pendingUpgrade) { pendingUpgrade.resolve(false); pendingUpgrade = null; return; }
     if (setupQuitPromptOpen) return;
     setupQuitPromptOpen = true;
-    const zh = app.getLocale().startsWith('zh');
+    const zh = systemLanguage() === 'zh-CN';
     const options: Electron.MessageBoxOptions = {
       type: 'warning', title: zh ? '仓库仍在创建' : 'Repository setup is running',
       message: zh ? '停止仓库创建并退出 AstraGit？' : 'Stop repository setup and quit AstraGit?',

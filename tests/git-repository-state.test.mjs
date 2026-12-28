@@ -8,6 +8,7 @@ import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import { executeProjectGitAction, getGitDiff, getGitRepositoryContext, getGitStatus, getGitWorktreeClean } from '../packages/git-core/dist/index.js';
 import { GitHistoryReader } from '../packages/git-core/dist/gitFileHistory.js';
+import { gitReadExecutable } from '../packages/git-core/dist/gitReadExecutable.js';
 import { startGitServer } from '../packages/git-server/dist/index.js';
 import { createFileSecretStore } from '../packages/git-server/dist/securityCore.js';
 import { createDashboardClientLike } from '../apps/desktop/src/renderer/api/clientBootstrap.ts';
@@ -29,6 +30,42 @@ async function fixture(t, name = 'repo', unborn = false) {
   return { root, cwd, env, raw, rawAt, git, write, action };
 }
 const code = (expected, inspect = () => {}) => error => { assert.equal(error.code ?? error.error, expected); inspect(error); return true; };
+
+test('Git read executable leaves custom paths, toolchains and write operations on PATH', () => {
+  const system = { PATH: '/usr/bin:/bin' };
+  for (const args of [['commit'], ['stash', 'drop'], ['worktree', 'add'], ['-c', 'key=value', 'push'], ['remote', 'set-url'], ['reflog', 'expire']]) {
+    assert.equal(gitReadExecutable(args, system), 'git');
+  }
+  for (const env of [
+    {}, { PATH: '/custom' }, { PATH: ':/usr/bin' }, { PATH: './tools:/usr/bin' },
+    { ...system, GIT_EXEC_PATH: '/tools' }, { ...system, DEVELOPER_DIR: '/tools' },
+    { ...system, SDKROOT: '/tools' }, { ...system, TOOLCHAINS: 'custom' },
+  ]) {
+    assert.equal(gitReadExecutable(['status'], env), 'git');
+  }
+});
+
+test('revision and top-level resolve together without accepting a parent repository or a broken revision', async t => {
+  const root = await realpath(process.cwd());
+  const reader = new GitHistoryReader(root, {});
+  const sha = 'f'.repeat(64);
+  const read = t.mock.method(reader, 'run', async args => {
+    assert.deepEqual(args, ['rev-parse', '--show-toplevel', '--verify', '--quiet', '--end-of-options', 'HEAD^{commit}']);
+    return Buffer.from(root + '\n' + sha + '\n');
+  });
+  assert.equal(await reader.initializeWithRevision(), sha);
+  assert.equal(read.mock.callCount(), 1);
+  read.mock.mockImplementation(async () => Buffer.from(dirname(root) + '\n' + sha + '\n'));
+  await assert.rejects(reader.initializeWithRevision(), code('ASTRAGIT_GIT_REPOSITORY_REQUIRED'));
+  read.mock.mockImplementation(async args => {
+    if (args.includes('--verify')) throw Object.assign(new Error('unresolved'), { exitCode: 1 });
+    return Buffer.from(root + '\n');
+  });
+  assert.equal(await reader.initializeWithRevision(), '');
+  await assert.rejects(reader.initializeWithRevision('missing'), code('ASTRAGIT_GIT_FILE_HISTORY_REVISION_INVALID'));
+  read.mock.mockImplementation(async () => Buffer.from(root + '\nline two\n' + sha + '\n'));
+  assert.deepEqual(await reader.rootAndRevision('HEAD'), { root: root + '\nline two', revision: sha });
+});
 
 test('repository state distinguishes non-worktrees, missing folders, unborn branches and detached commits', async t => {
   const f = await fixture(t, 'repo', true); const outside = join(f.root, 'outside'); await mkdir(outside);

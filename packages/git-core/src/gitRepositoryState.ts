@@ -50,8 +50,8 @@ async function text(reader: GitHistoryReader, args: string[], missingExit = fals
   }
 }
 
-/** False is reserved for an existing ordinary folder or a bare repository. */
-async function repositoryReader(cwd: string, runtime: Runtime) {
+/** Null is reserved for an existing ordinary folder or a bare repository. */
+async function repositoryLocation(cwd: string, runtime: Runtime, ref?: string) {
   runtime.signal?.throwIfAborted();
   let directory: string;
   try {
@@ -61,17 +61,36 @@ async function repositoryReader(cwd: string, runtime: Runtime) {
     if ((error as { code?: string }).code === 'ENOENT') throw failure('ASTRAGIT_GIT_STATE_LOCATION', '仓库目录已移动或不存在，请重新选择实际目录。', error);
     throw stateFailure(error, runtime);
   }
-  let reader = new GitHistoryReader(directory, runtime);
+  const reader = new GitHistoryReader(directory, runtime);
   let root: string;
-  try { root = removeOutputNewline(decode(await reader.run(['rev-parse', '--show-toplevel']))); }
+  let revision: string | undefined;
+  try {
+    if (ref && ref.length <= 4096) {
+      try { ({ root, revision } = await reader.rootAndRevision(ref, decode)); }
+      catch (error) {
+        if ((error as { exitCode?: number }).exitCode !== 1) throw error;
+        // The top level is still needed for an unborn HEAD or an invalid revision.
+        root = removeOutputNewline(await text(reader, ['rev-parse', '--show-toplevel']));
+      }
+    } else root = removeOutputNewline(decode(await reader.run(['rev-parse', '--show-toplevel'])));
+  }
   catch (error) {
     const candidate = error as { exitCode?: number; stderr?: string };
     if (candidate.exitCode === 128 && /^fatal: (?:not a git repository \(or any of the parent directories\)|this operation must be run in a work tree)/mu.test(candidate.stderr ?? '')) return null;
     throw stateFailure(error, runtime);
   }
   if (!isAbsolute(root)) throw failure('ASTRAGIT_GIT_STATE_READ_FAILED', 'Git 未返回完整的仓库根目录。');
-  reader = new GitHistoryReader(root, runtime);
-  return reader;
+  return { root, revision };
+}
+
+async function repositoryReader(cwd: string, runtime: Runtime) {
+  const location = await repositoryLocation(cwd, runtime);
+  return location ? new GitHistoryReader(location.root, runtime) : null;
+}
+
+export async function readRepositoryRevision(cwd: string, runtime: Runtime, ref = 'HEAD') {
+  const location = await repositoryLocation(cwd, runtime, ref);
+  return location && { root: await realpath(location.root), revision: location.revision };
 }
 
 export async function readRepositoryRoot(cwd: string, runtime: Runtime): Promise<string | null> {
@@ -126,18 +145,72 @@ function worktrees(output: string): GitWorktreeEntry[] {
 export async function readRepositoryContext(cwd: string, runtime: Runtime): Promise<GitRepositoryContext> {
   const reader = await repositoryReader(cwd, runtime);
   if (!reader) return { isRepository: false, topLevel: '', branch: '', detached: false, headSha: '', localBranches: [], remoteBranches: [], remotes: [], worktrees: [] };
-  const [current, local, remote, remotes, worktreeList] = await Promise.all([
-    identity(reader),
-    text(reader, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads']),
-    text(reader, ['for-each-ref', '--format=%(refname:lstrip=2)%09%(symref)', 'refs/remotes']),
-    text(reader, ['remote']),
+  return (await readContext(reader, false)).context;
+}
+
+/** The snapshot caller has resolved the worktree root and needs tracking data for the same refs. */
+export function readSnapshotContext(root: string, runtime: Runtime, headSha: string | undefined) {
+  return readContext(new GitHistoryReader(root, runtime), true, headSha);
+}
+
+function parseRemoteUrls(output: string) {
+  const urls = new Map<string, { fetch: string; push: string[] }>();
+  for (const line of output.split('\n')) {
+    if (!line) continue;
+    const match = /^([^\t\r]+)\t([^\t\r]+) \((fetch|push)\)$/u.exec(line);
+    // Partial clones and nonstandard output still use remote get-url.
+    if (!match) return;
+    const [, name, url, direction] = match;
+    const entry = urls.get(name!);
+    if (direction === 'fetch' && !entry) urls.set(name!, { fetch: url!, push: [] });
+    else if (direction === 'push' && entry) entry.push.push(url!);
+    else return;
+  }
+  if ([...urls.values()].every(entry => entry.push.length)) return urls;
+}
+
+async function readRemotes(reader: GitHistoryReader, includeUrls: boolean) {
+  if (includeUrls) {
+    const output = await text(reader, ['remote', '-v']).catch(error => {
+      if (reader.runtime.signal?.aborted) throw error;
+      return null;
+    });
+    const urls = output === null ? undefined : parseRemoteUrls(output);
+    if (urls) return { names: [...urls.keys()], urls };
+  }
+  return { names: (await text(reader, ['remote'])).split('\n').filter(Boolean), urls: undefined };
+}
+
+async function readContext(reader: GitHistoryReader, tracking: boolean, headSha?: string) {
+  const format = '%(refname)%09%(symref)' + (tracking
+    ? '%09%(upstream:short)%09%(upstream:track)%09%(objectname)%09%(upstream)%09%(upstream:remotename)%09%(upstream:remoteref)'
+    : '');
+  const [verified, refs, remotes, worktreeList] = await Promise.all([
+    headSha ? null : identity(reader),
+    text(reader, ['for-each-ref', `--format=${format}`, 'refs/heads/', 'refs/remotes/']),
+    readRemotes(reader, tracking),
     text(reader, ['worktree', 'list', '--porcelain', '-z']),
   ]);
-  return { isRepository: true, topLevel: reader.cwd, ...current,
-    localBranches: local.split('\n').filter(Boolean),
-    remoteBranches: remote.split('\n').filter(Boolean).flatMap(line => { const [ref, symbolic] = line.split('\t'); return ref && !(symbolic && ref.endsWith('/HEAD')) ? [ref] : []; }),
-    remotes: remotes.split('\n').filter(Boolean), worktrees: worktrees(worktreeList),
+  const entries = worktrees(worktreeList);
+  // An absorbed submodule can report its Git directory rather than the checkout
+  // path. A single worktree with the verified commit is still unambiguous.
+  const active = headSha && entries.find(entry => (entry.path === reader.cwd || entries.length === 1) && entry.headSha === headSha);
+  // The verified HEAD and worktree record must agree. Recheck if the checkout raced this read.
+  const current = verified ?? (active && (active.branch || active.detached)
+    ? { headSha: active.headSha, branch: active.branch || 'detached', detached: active.detached }
+    : await identity(reader));
+  const localBranches: string[] = [];
+  const remoteBranches: string[] = [];
+  for (const line of refs.split('\n')) {
+    const [ref, symbolic] = line.split('\t', 2);
+    if (ref?.startsWith('refs/heads/')) localBranches.push(ref.slice(11));
+    if (ref?.startsWith('refs/remotes/') && !(symbolic && ref.endsWith('/HEAD'))) remoteBranches.push(ref.slice(13));
+  }
+  const context: GitRepositoryContext = {
+    isRepository: true, topLevel: reader.cwd, ...current, localBranches, remoteBranches,
+    remotes: remotes.names, worktrees: entries,
   };
+  return { context, refs, urls: remotes.urls };
 }
 
 export async function readRepositoryStatus(cwd: string, runtime: Runtime) {
@@ -153,9 +226,16 @@ export async function readRepositoryStatus(cwd: string, runtime: Runtime) {
 }
 
 export async function readRootWorktreeStatus(cwd: string, runtime: Runtime): Promise<string | null> {
-  const reader = await repositoryReader(cwd, runtime);
-  if (!reader || await realpath(reader.cwd) !== await realpath(cwd)) return null;
-  return text(reader, worktreeStatusArgs);
+  // The caller has already checked for a .git marker. Status is read-only, but
+  // do not expose it until Git confirms this exact directory is the worktree.
+  const [root, status] = await Promise.allSettled([
+    readRepositoryRoot(cwd, runtime),
+    text(new GitHistoryReader(cwd, runtime), worktreeStatusArgs),
+  ]);
+  if (root.status === 'rejected') throw root.reason;
+  if (!root.value || root.value !== await realpath(cwd)) return null;
+  if (status.status === 'rejected') throw status.reason;
+  return status.value;
 }
 
 export async function readRepositoryClean(cwd: string, ignoredPaths: string[], runtime: Runtime): Promise<boolean> {

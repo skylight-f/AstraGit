@@ -28,17 +28,17 @@ export function alignedDiffRows(hunk: GitDiffHunk): AlignedDiffRow[] {
   for (let index = 0; index < hunk.lines.length;) {
     const line = hunk.lines[index]!;
     if (line.type === 'addition' || line.type === 'deletion') {
-      const deleted: Array<GitDiffLine & { lineIndex: number }> = [];
-      const added: Array<GitDiffLine & { lineIndex: number }> = [];
+      const deleted: number[] = [];
+      const added: number[] = [];
       while (index < hunk.lines.length && (hunk.lines[index]!.type === 'addition' || hunk.lines[index]!.type === 'deletion')) {
-        const changed = { ...hunk.lines[index]!, lineIndex: index++ };
-        (changed.type === 'deletion' ? deleted : added).push(changed);
+        (hunk.lines[index]!.type === 'deletion' ? deleted : added).push(index++);
       }
       for (let offset = 0; offset < Math.max(deleted.length, added.length); offset++) {
-        const oldLine = deleted[offset];
-        const newLine = added[offset];
-        const left: DiffCell = oldLine ? { lineIndex: oldLine.lineIndex, content: oldLine.content, number: oldLine.oldLineNumber, kind: 'deletion' } : emptyCell();
-        const right: DiffCell = newLine ? { lineIndex: newLine.lineIndex, content: newLine.content, number: newLine.newLineNumber, kind: 'addition' } : emptyCell();
+        const oldIndex = deleted[offset], newIndex = added[offset];
+        const oldLine = oldIndex === undefined ? undefined : hunk.lines[oldIndex];
+        const newLine = newIndex === undefined ? undefined : hunk.lines[newIndex];
+        const left: DiffCell = oldLine ? { lineIndex: oldIndex, content: oldLine.content, number: oldLine.oldLineNumber, kind: 'deletion' } : emptyCell();
+        const right: DiffCell = newLine ? { lineIndex: newIndex, content: newLine.content, number: newLine.newLineNumber, kind: 'addition' } : emptyCell();
         if (oldLine && newLine && oldLine.content !== newLine.content) {
           const change = replacementHighlight(oldLine.content, newLine.content);
           left.highlight = change.left;
@@ -57,18 +57,43 @@ export function alignedDiffRows(hunk: GitDiffHunk): AlignedDiffRow[] {
   return rows;
 }
 
-/** 高亮替换行中变化的范围；按 Unicode 码点比较，完整保留空白和源码。 */
-export function replacementHighlight(original: string, modified: string): { left: InlineDiffChange; right: InlineDiffChange } {
-  const left = Array.from(original);
-  const right = Array.from(modified);
-  let start = 0;
-  while (start < Math.min(left.length, right.length) && left[start] === right[start]) start++;
-  let end = 0;
-  while (end < Math.min(left.length, right.length) - start && left[left.length - 1 - end] === right[right.length - 1 - end]) end++;
-  const parts = (text: string[]): InlineDiffChange => ({
-    before: text.slice(0, start).join(''),
-    changed: text.slice(start, text.length - end).join(''),
-    after: text.slice(text.length - end).join(''),
+/** Keyboard navigation follows the visible row order, including paired replacements. */
+export function diffLineOrder(hunks: GitDiffHunk[], aligned?: AlignedDiffRow[][]): string[] {
+  const order: string[] = [];
+  hunks.forEach((hunk, index) => {
+    const rows = aligned?.[index];
+    if (rows) {
+      for (const { left, right } of rows) {
+        if (left.kind === 'deletion') order.push(`${index}:${left.lineIndex}`);
+        if (right.kind === 'addition') order.push(`${index}:${right.lineIndex}`);
+      }
+    } else {
+      hunk.lines.forEach((line, lineIndex) => {
+        if (line.type === 'deletion' || line.type === 'addition') order.push(`${index}:${lineIndex}`);
+      });
+    }
   });
-  return { left: parts(left), right: parts(right) };
+  return order;
+}
+
+function splitsCodePoint(text: string, index: number): boolean {
+  const high = text.charCodeAt(index - 1), low = text.charCodeAt(index);
+  return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
+}
+
+/** Scan the original strings, moving either boundary back out of a surrogate pair. */
+export function replacementHighlight(original: string, modified: string): { left: InlineDiffChange; right: InlineDiffChange } {
+  const limit = Math.min(original.length, modified.length);
+  let start = 0;
+  while (start < limit && original.charCodeAt(start) === modified.charCodeAt(start)) start++;
+  if (splitsCodePoint(original, start) || splitsCodePoint(modified, start)) start--;
+  let end = 0;
+  while (end < limit - start && original.charCodeAt(original.length - 1 - end) === modified.charCodeAt(modified.length - 1 - end)) end++;
+  if (splitsCodePoint(original, original.length - end) || splitsCodePoint(modified, modified.length - end)) end--;
+  const parts = (text: string): InlineDiffChange => ({
+    before: text.slice(0, start),
+    changed: text.slice(start, text.length - end),
+    after: text.slice(text.length - end),
+  });
+  return { left: parts(original), right: parts(modified) };
 }

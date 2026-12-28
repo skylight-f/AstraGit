@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdtemp, open, readlink, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { decodeGitQuotedPath } from './gitQuotedPath.js';
+import { gitReadExecutable } from './gitReadExecutable.js';
 import { gitDiffReader, gitDisplayDiffOptions, gitDisplayDiffMetadataOptions, readGitDiffMetadata, readGitDisplayDiff, unavailableGitDiff } from './gitDiffReader.js';
 import type { GitDiffSummary, GitRecentCommit } from './index.js';
 
@@ -48,10 +49,13 @@ class Reader {
   async run(args: string[], input?: string | Uint8Array, consume?: (bytes: Buffer) => void, maximum = 32 * 1024 * 1024, allowedExitCodes: readonly number[] = [0]): Promise<Buffer> {
     const { signal } = this.runtime; signal?.throwIfAborted();
     return new Promise((success, reject) => {
-      const child = spawn('git', ['-c', 'core.quotePath=false', '-c', 'i18n.logOutputEncoding=UTF-8', '--literal-pathspecs', ...args], { cwd: this.cwd, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], env: {
+      const env = {
         ...process.env, ...this.runtime.env, GIT_DIR: undefined, GIT_COMMON_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: this.indexFile, GIT_NAMESPACE: undefined, GIT_OBJECT_DIRECTORY: undefined, GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
         GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LANG: 'C', LC_ALL: 'C',
-      } });
+      };
+      const child = spawn(gitReadExecutable(args, env), ['-c', 'core.quotePath=false', '-c', 'i18n.logOutputEncoding=UTF-8', '--literal-pathspecs', ...args], {
+        cwd: this.cwd, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], env,
+      });
       const buffers: Buffer[] = []; let size = 0; let stderr = ''; let stopped: unknown;
       const stop = (error: unknown) => { stopped ??= error; try { if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* Already closed. */ } };
       const abort = () => stop(failure('ASTRAGIT_CANCELLED', '文件历史读取已取消。'));
@@ -72,7 +76,30 @@ class Reader {
   async text(args: string[], input?: string | Uint8Array) { return (await this.run(args, input)).toString('utf8'); }
   async initialize() {
     const root = (await this.text(['rev-parse', '--show-toplevel'])).replace(/\r?\n$/u, '');
+    await this.checkRoot(root);
+  }
+  private async checkRoot(root: string) {
     if (await realpath(root) !== await realpath(this.cwd)) throw failure('ASTRAGIT_GIT_REPOSITORY_REQUIRED', '所选位置不是该 Git 仓库的根目录，请刷新仓库列表。');
+  }
+  /** Git prints the root first. Split from the end so newlines inside a path survive. */
+  async rootAndRevision(ref: string, decode: (bytes: Buffer) => string = bytes => bytes.toString('utf8')) {
+    if (!ref || ref.length > 4096 || ref.includes('\0')) throw invalid();
+    const output = decode(await this.run(['rev-parse', '--show-toplevel', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]));
+    const match = /\r?\n([a-f0-9]+)\r?\n$/u.exec(output);
+    if (!match || !shaPattern.test(match[1]!)) throw invalid();
+    return { root: output.slice(0, match.index), revision: match[1]! };
+  }
+  async initializeWithRevision(ref = 'HEAD'): Promise<string> {
+    try {
+      const { root, revision } = await this.rootAndRevision(ref);
+      await this.checkRoot(root);
+      return revision;
+    } catch (error) {
+      if ((error as { exitCode?: number }).exitCode !== 1) throw error;
+      await this.initialize();
+      if (ref === 'HEAD') return '';
+      throw failure('ASTRAGIT_GIT_FILE_HISTORY_REVISION_INVALID', '所选版本不存在或不是提交，请重新选择。');
+    }
   }
   async revision(ref = 'HEAD'): Promise<string> {
     if (!ref || ref.length > 4096 || ref.includes('\0')) throw invalid();
@@ -82,6 +109,19 @@ class Reader {
 }
 
 export { Reader as GitHistoryReader, nulConsumer as gitHistoryFieldConsumer };
+
+/** Resolve Git's worktree-specific paths together. A newline in a path makes
+ * the output ambiguous, so fall back to individual lookups in that case. */
+export async function readGitPaths(cwd: string, reader: Pick<Reader, 'text'>, names: readonly string[]) {
+  const raw = await reader.text(['rev-parse', ...names.flatMap(name => ['--git-path', name])]);
+  const lines = raw.replace(/\r?\n$/u, '').split(/\r?\n/u);
+  const paths = new Map<string, string>();
+  for (const [index, name] of names.entries()) {
+    const path = lines.length === names.length ? lines[index]! : (await reader.text(['rev-parse', '--git-path', name])).replace(/\r?\n$/u, '');
+    paths.set(name, resolve(cwd, path));
+  }
+  return paths;
+}
 
 function nulConsumer(accept: (field: string) => void) {
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }); let pending = '';
@@ -97,7 +137,7 @@ function nulConsumer(accept: (field: string) => void) {
 export async function readTrackedFiles(cwd: string, query: GitTrackedFileQuery, runtime: Runtime): Promise<GitTrackedFilePage> {
   queryValues(query);
   const { offset, limit } = paging(query); if (offset && !query.expectedFingerprint) throw invalid();
-  const reader = new Reader(cwd, runtime); await reader.initialize(); const revision = await reader.revision(query.ref ?? 'HEAD');
+  const reader = new Reader(cwd, runtime); const revision = await reader.initializeWithRevision(query.ref);
   const search = query.search?.toLocaleLowerCase() ?? ''; let total = 0; const paths: string[] = [];
   const hash = createHash('sha256').update(JSON.stringify([await realpath(cwd), query.ref ? revision : 'index', revision, search]));
   const parser = nulConsumer(path => { if (!path) return; pathValue(path); hash.update(path + '\0'); if (!path.toLocaleLowerCase().includes(search)) return; if (total >= offset && paths.length < limit) paths.push(path); total++; });
@@ -114,10 +154,13 @@ export async function readTrackedFiles(cwd: string, query: GitTrackedFileQuery, 
 export async function readFileHistory(cwd: string, query: GitFileHistoryQuery, runtime: Runtime): Promise<GitFileHistoryPage> {
   queryValues(query);
   const path = pathValue(query.path); const { offset, limit } = paging(query); if (offset && !query.ref) throw invalid();
-  const reader = new Reader(cwd, runtime); await reader.initialize(); const revision = await reader.revision(query.ref ?? 'HEAD');
+  const reader = new Reader(cwd, runtime); const revision = await reader.initializeWithRevision(query.ref);
   if (!revision) return { path, historyPath: path, revision, items: [], nextOffset: null, unavailableReason: 'no_commits' };
-  const beforeIndex = query.ref === undefined ? await reader.text(['ls-files', '--stage', '-z']) : '';
-  const historyPath = query.ref === undefined ? await stagedRenameOrigin(reader, path, revision) ?? path : path;
+  // Only the immutable tree can be read alongside the initial index snapshot.
+  const [beforeIndex, treeEntry] = query.ref === undefined ? await Promise.all([
+    reader.text(['ls-files', '--stage', '-z']), reader.text(['ls-tree', '-z', revision, '--', path]),
+  ]) : ['', ''];
+  const historyPath = query.ref === undefined ? await stagedRenameOrigin(reader, path, revision, treeEntry) ?? path : path;
   const items: GitFileHistoryEntry[] = []; let seen = 0; let trace = historyPath; let header: string[] = []; let current: GitRecentCommit | null = null;
   let changes: Array<{ status: string; path: string; originalPath?: string }> = []; let status = ''; let collected: string[] = [];
   const finishCommit = () => {
@@ -147,13 +190,16 @@ export async function readFileHistory(cwd: string, query: GitFileHistoryQuery, r
   });
   await reader.run(['log', '-z', ...(query.followRenames === false ? [] : ['--follow']), '--find-renames', '--no-ext-diff', '--no-textconv', '--format=%H%x00%P%x00%an%x00%aI%x00%s%x00', '--name-status', `--max-count=${offset + limit + 1}`, revision, '--', historyPath], undefined, parser.consume);
   parser.finish(); if (status || header.length) throw failure('ASTRAGIT_GIT_FILE_HISTORY_FAILED', 'Git 文件历史记录不完整。'); finishCommit();
-  if (query.ref === undefined && (revision !== await reader.revision() || beforeIndex !== await reader.text(['ls-files', '--stage', '-z']))) throw failure('ASTRAGIT_GIT_FILE_HISTORY_CHANGED', '读取期间当前提交或文件的暂存路径已变化，请重新载入。');
+  if (query.ref === undefined) {
+    const [head, index] = await Promise.all([reader.revision(), reader.text(['ls-files', '--stage', '-z'])]);
+    if (revision !== head || beforeIndex !== index) throw failure('ASTRAGIT_GIT_FILE_HISTORY_CHANGED', '读取期间当前提交或文件的暂存路径已变化，请重新载入。');
+  }
   return { path, historyPath, revision, items: items.slice(0, limit), nextOffset: items.length > limit ? offset + limit : null };
 }
 
 /** A staged rename is not in HEAD yet; attribute its contents against the old path. */
-async function stagedRenameOrigin(reader: Reader, path: string, revision: string): Promise<string | null> {
-  if (await reader.text(['ls-tree', '-z', revision, '--', path])) return null;
+async function stagedRenameOrigin(reader: Reader, path: string, revision: string, treeEntry?: string): Promise<string | null> {
+  if (treeEntry ?? await reader.text(['ls-tree', '-z', revision, '--', path])) return null;
   const fields = (await reader.text(['diff', '--cached', '--name-status', '-z', '--find-renames', '--no-ext-diff', '--no-textconv', revision])).split('\0');
   let index = 0; let origin: string | null = null;
   while (index < fields.length - 1) {
@@ -200,7 +246,7 @@ async function workingFile(cwd: string, path: string) {
 export async function readFileRevision(cwd: string, query: GitFileRevisionQuery, runtime: Runtime): Promise<GitFileRevision> {
   queryValues(query);
   const path = pathValue(query.path); if (query.previousPath) pathValue(query.previousPath);
-  const reader = new Reader(cwd, runtime); await reader.initialize(); const revision = await reader.revision(query.ref ?? 'HEAD');
+  const reader = new Reader(cwd, runtime); const revision = await reader.initializeWithRevision(query.ref);
   const workingTree = query.workingTree === true;
   let bytes: Buffer = Buffer.alloc(0); let byteLength = 0; let unavailableReason: GitFileRevision['unavailableReason']; let beforeIndex = ''; let workingKind = '';
   if (workingTree) {

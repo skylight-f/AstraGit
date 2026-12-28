@@ -12,6 +12,7 @@ import {
   getProjectGitFlowState, getProjectGitFlowPreview, parseGitFlowChange,
   discoverGitRepositories, discoverGitRepositoryLocations, hasGitRepositoryMarker, type GitRepositoryLocation,
   autoFetchProjectGitRepository,
+  gitReadExecutable,
   classifyGitCommandFailure,
   getProjectGitExternalToolSettings,
   getProjectGitExternalToolPreview,
@@ -27,8 +28,7 @@ import {
   getProjectGitArchivePreview, writeProjectGitArchive, getProjectGitCommitReplayPreview, parseGitCommitReplayInput,
   getProjectGitCommitReplaySeriesPreview, parseGitCommitReplaySeriesInput,
   getProjectGitHistory,
-  getProjectGitHistorySearchScope,
-  queryProjectGitHistoryScope,
+  readProjectGitHistoryPage,
   validateHistorySearch,
   type GitHistorySearchQuery,
   type GitHistorySearchScope,
@@ -135,6 +135,7 @@ export class ProjectGitWorkbenchService {
   private readonly serviceHttpCredentials = new Map<string, GitHttpCredential>();
   private readonly readQueries = new Set<AbortController>();
   private readonly historyScopes = new Map<string, { scope: GitHistorySearchScope; identity: string; lastRead: number }>();
+  private readonly nestedRepositoryPaths = new Map<string, string>();
 
   constructor(private readonly projects: ProjectStore, private readonly operations: OperationHistoryStore, private readonly sshSession = false) {}
 
@@ -247,6 +248,9 @@ export class ProjectGitWorkbenchService {
     }));
     const [results] = await Promise.all([discovered, root]);
     const repositories = results.flatMap(result => result.repository ? [result.repository] : []);
+    for (const repository of repositories) {
+      if (repository.relativePath !== '.') this.rememberRepositoryPath(repository.id, repository.relativePath);
+    }
     const failures = results.filter(result => result.path !== undefined);
     // 无根仓库的项目若全部读取失败，保留原始错误和重试入口。
     if (!repositories.length && failures.length) throw failures[0]!.error;
@@ -265,41 +269,38 @@ export class ProjectGitWorkbenchService {
   }
 
   async loadHistory(projectId: string, repositoryId: string, offset: number, ref?: string) {
-    const resolved = await this.resolveRepository(projectId, repositoryId);
-    return getProjectGitHistory(resolved.repository.localPath, offset, ref);
+    return getProjectGitHistory(await this.resolveReadPath(projectId, repositoryId), offset, ref, { requireRoot: true });
   }
 
   async searchHistory(projectId: string, repositoryId: string, query: GitHistorySearchQuery, signal?: AbortSignal): Promise<GitHistorySearchPage> {
     const settings = validateHistorySearch(query);
     return this.withReadQuery(signal, async combined => {
-      const resolved = await this.resolveRepository(projectId, repositoryId, combined);
-      const identity = JSON.stringify([projectId, repositoryId, resolved.repository.localPath, settings]);
+      const directory = await this.resolveReadPath(projectId, repositoryId, combined);
+      const identity = JSON.stringify([projectId, repositoryId, directory, settings]);
       for (const [id, entry] of this.historyScopes) if (Date.now() - entry.lastRead > 30 * 60_000) this.historyScopes.delete(id);
       const [existing, position] = query.cursor?.split(':') ?? [];
       const offset = position === undefined ? 0 : Number(position);
       if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2_147_483_000) throw projectGitError('ASTRAGIT_GIT_HISTORY_QUERY_INVALID', '历史分页位置无效。');
       const id = existing ?? randomUUID();
-      let entry = existing ? this.historyScopes.get(existing) : undefined;
+      const entry = existing ? this.historyScopes.get(existing) : undefined;
       if (existing && (!entry || entry.identity !== identity)) throw projectGitError('ASTRAGIT_GIT_HISTORY_QUERY_EXPIRED', '历史查询已过期或范围变化，请重新载入。');
-      if (!entry) {
-        entry = { scope: await getProjectGitHistorySearchScope(resolved.repository.localPath, settings.ref, combined, settings.scope), identity, lastRead: Date.now() };
-        this.historyScopes.set(id, entry);
-        while (this.historyScopes.size > 64) this.historyScopes.delete(this.historyScopes.keys().next().value!);
-      } else { this.historyScopes.delete(id); this.historyScopes.set(id, entry); }
-      entry.lastRead = Date.now();
-      const page = await queryProjectGitHistoryScope(resolved.repository.localPath, entry.scope, query, offset, combined);
+      const { scope, page } = await readProjectGitHistoryPage(directory, entry?.scope, query, offset, combined);
+      combined.throwIfAborted();
+      this.historyScopes.delete(id);
+      this.historyScopes.set(id, { scope, identity, lastRead: Date.now() });
+      while (this.historyScopes.size > 64) this.historyScopes.delete(this.historyScopes.keys().next().value!);
       return { ...page, scopeId: id, nextCursor: page.hasMore ? `${id}:${offset + page.commits.length}` : null };
     });
   }
 
   async loadTrackedFiles(projectId: string, repositoryId: string, query: GitTrackedFileQuery, signal?: AbortSignal) {
-    return this.withReadQuery(signal, async combined => { const resolved = await this.resolveRepository(projectId, repositoryId, combined); return getProjectGitTrackedFiles(resolved.repository.localPath, query, combined); });
+    return this.withReadQuery(signal, async combined => getProjectGitTrackedFiles(await this.resolveReadPath(projectId, repositoryId, combined), query, combined));
   }
   async loadFileHistory(projectId: string, repositoryId: string, query: GitFileHistoryQuery, signal?: AbortSignal) {
-    return this.withReadQuery(signal, async combined => { const resolved = await this.resolveRepository(projectId, repositoryId, combined); return getProjectGitFileHistory(resolved.repository.localPath, query, combined); });
+    return this.withReadQuery(signal, async combined => getProjectGitFileHistory(await this.resolveReadPath(projectId, repositoryId, combined), query, combined));
   }
   async loadFileRevision(projectId: string, repositoryId: string, query: GitFileRevisionQuery, signal?: AbortSignal) {
-    return this.withReadQuery(signal, async combined => { const resolved = await this.resolveRepository(projectId, repositoryId, combined); return getProjectGitFileRevision(resolved.repository.localPath, query, combined); });
+    return this.withReadQuery(signal, async combined => getProjectGitFileRevision(await this.resolveReadPath(projectId, repositoryId, combined), query, combined));
   }
 
   async loadPatchPreview(projectId: string, repositoryId: string, input: GitPatchInput, signal?: AbortSignal) {
@@ -320,13 +321,13 @@ export class ProjectGitWorkbenchService {
   }
 
   async loadExternalToolSettings(projectId: string, repositoryId: string, signal?: AbortSignal) {
-    return this.withReadQuery(signal, async combined => { const resolved = await this.resolveRepository(projectId, repositoryId, combined); return getProjectGitExternalToolSettings(resolved.repository.localPath, combined); });
+    return this.withReadQuery(signal, async combined => getProjectGitExternalToolSettings(await this.resolveReadPath(projectId, repositoryId, combined), combined));
   }
   async loadLfs(projectId: string, repositoryId: string, signal?: AbortSignal) {
-    return this.withReadQuery(signal, async combined => { const resolved = await this.resolveRepository(projectId, repositoryId, combined); return getProjectGitLfsState(resolved.repository.localPath, combined); });
+    return this.withReadQuery(signal, async combined => getProjectGitLfsState(await this.resolveReadPath(projectId, repositoryId, combined), combined));
   }
   async loadFlow(projectId: string, repositoryId: string, signal?: AbortSignal) {
-    return this.withReadQuery(signal, async combined => { const resolved = await this.resolveRepository(projectId, repositoryId, combined); return getProjectGitFlowState(resolved.repository.localPath, combined); });
+    return this.withReadQuery(signal, async combined => getProjectGitFlowState(await this.resolveReadPath(projectId, repositoryId, combined), combined));
   }
   async previewFlow(projectId: string, repositoryId: string, value: unknown, signal?: AbortSignal) {
     const change = parseGitFlowChange(value);
@@ -340,7 +341,7 @@ export class ProjectGitWorkbenchService {
     const value = parseGitLineDiffInput(input);
     // This reader verifies state before/after and writes only disposable objects.
     // It must not reserve the mutation gate during periodic diff refreshes.
-    return this.withReadQuery(signal, async combined => { const resolved = await this.resolveRepository(projectId, repositoryId, combined); return getProjectGitLineDiff(resolved.repository.localPath, value, combined); });
+    return this.withReadQuery(signal, async combined => getProjectGitLineDiff(await this.resolveReadPath(projectId, repositoryId, combined), value, combined));
   }
   async previewLfs(projectId: string, repositoryId: string, value: unknown, signal?: AbortSignal) {
     const change = parseGitLfsChange(value);
@@ -352,7 +353,7 @@ export class ProjectGitWorkbenchService {
   }
 
   async loadSubmodules(projectId: string, repositoryId: string, signal?: AbortSignal) {
-    return this.withReadQuery(signal, async combined => { const resolved = await this.resolveRepository(projectId, repositoryId, combined); return getProjectGitSubmodules(resolved.repository.localPath, combined); });
+    return this.withReadQuery(signal, async combined => getProjectGitSubmodules(await this.resolveReadPath(projectId, repositoryId, combined), combined));
   }
   async previewSubmodule(projectId: string, repositoryId: string, input: unknown, signal?: AbortSignal) {
     const change = parseGitSubmoduleChange(input);
@@ -436,6 +437,7 @@ export class ProjectGitWorkbenchService {
     for (const controller of this.readQueries) controller.abort();
     for (const { controller } of this.autoFetches.values()) controller.abort();
     this.historyScopes.clear();
+    this.nestedRepositoryPaths.clear();
     this.httpCredentials.clear();
     this.serviceHttpCredentials.clear();
   }
@@ -449,22 +451,21 @@ export class ProjectGitWorkbenchService {
 
   async loadCommit(projectId: string, repositoryId: string, commitHash: string, signal?: AbortSignal): Promise<ProjectGitCommitDetail> {
     return this.withReadQuery(signal, async combined => {
-      const resolved = await this.resolveRepository(projectId, repositoryId, combined);
+      const directory = await this.resolveReadPath(projectId, repositoryId, combined);
       if (!commitHash.trim()) throw projectError('ASTRAGIT_COMMIT_REQUIRED', '必须选择一个提交。');
-      return getProjectGitCommitDetail(resolved.repository.localPath, commitHash, combined);
+      return getProjectGitCommitDetail(directory, commitHash, combined, { requireRoot: true });
     });
   }
 
   async loadComparison(projectId: string, repositoryId: string, ref: string, mode: 'current' | 'working-tree'): Promise<GitDiffSummary> {
-    const resolved = await this.resolveRepository(projectId, repositoryId);
+    const directory = await this.resolveReadPath(projectId, repositoryId);
     if (!ref.trim()) throw projectError('ASTRAGIT_REF_REQUIRED', '必须选择一个比较分支。');
-    return getProjectGitComparisonDiff(resolved.repository.localPath, ref, mode);
+    return getProjectGitComparisonDiff(directory, ref, mode, { requireRoot: true });
   }
 
   async loadRevisionsComparison(projectId: string, repositoryId: string, revisions: [string, string], signal?: AbortSignal) {
     return this.withReadQuery(signal, async combined => {
-      const resolved = await this.resolveRepository(projectId, repositoryId, combined);
-      return getProjectGitRevisionsDiff(resolved.repository.localPath, revisions, combined);
+      return getProjectGitRevisionsDiff(await this.resolveReadPath(projectId, repositoryId, combined), revisions, combined);
     });
   }
 
@@ -628,6 +629,40 @@ export class ProjectGitWorkbenchService {
     finally { this.activeRepositories.delete(path); }
   }
 
+  private rememberRepositoryPath(id: string, path: string): void {
+    this.nestedRepositoryPaths.delete(id);
+    this.nestedRepositoryPaths.set(id, path);
+    if (this.nestedRepositoryPaths.size > 1024) this.nestedRepositoryPaths.delete(this.nestedRepositoryPaths.keys().next().value!);
+  }
+
+  /** Only for reads that verify the Git top-level themselves. Never cache Git state or trust a previous absolute path. */
+  private async resolveReadPath(projectId: string, repositoryId: string, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
+    const project = this.requireProject(projectId);
+    const id = repositoryId.trim();
+    if (!id) throw projectError('ASTRAGIT_REPOSITORY_REQUIRED', '必须选择一个项目仓库。');
+    const missing = () => projectError('ASTRAGIT_REPOSITORY_NOT_FOUND', '所选仓库已不属于当前项目，请刷新 Git 工作台。');
+    const root = await realpath(project.localPath);
+    let path = id === stableRepositoryId(project.id, '.') ? '.' : this.nestedRepositoryPaths.get(id);
+    if (!path) {
+      const locations = await discoverGitRepositoryLocations(root, 6, signal);
+      path = locations.find(location => stableRepositoryId(project.id, location.relativePath) === id)?.relativePath;
+      if (!path) throw missing();
+      this.rememberRepositoryPath(id, path);
+    }
+    const directory = resolve(root, path);
+    const scoped = relative(root, directory);
+    if (resolve(root, '..') === root || isAbsolute(scoped) || scoped === '..' || scoped.startsWith(`..${sep}`) ||
+        stableRepositoryId(project.id, scoped.split(sep).join('/') || '.') !== id) throw missing();
+    const actual = await realpath(directory).catch(error => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw missing();
+      throw error;
+    });
+    if (actual !== directory || !await hasGitRepositoryMarker(directory)) throw missing();
+    signal?.throwIfAborted();
+    return directory;
+  }
+
   private async resolveRepository(projectId: string, repositoryId: string, signal?: AbortSignal): Promise<ResolvedProjectGitRepository> {
     const project = this.requireProject(projectId);
     const normalizedRepositoryId = repositoryId.trim();
@@ -666,9 +701,11 @@ export function stableRepositoryId(projectId: string, relativePath: string): str
 // 通过 Git 自身识别子模块关系；子树来自标准 git-subtree 提交标记。
 export async function loadNavigationMetadata(cwd: string): Promise<{ isSubmodule: boolean; subtreePaths: string[] }> {
   const execute = promisify(execFile);
+  const parentArgs = ['rev-parse', '--show-superproject-working-tree'];
+  const historyArgs = ['log', '--all', '--format=%b', '--grep=git-subtree-dir:'];
   const [parent, history] = await Promise.all([
-    execute('git', ['rev-parse', '--show-superproject-working-tree'], { cwd, timeout: 10000 }),
-    execute('git', ['log', '--all', '--format=%b', '--grep=git-subtree-dir:'], { cwd, timeout: 10000, maxBuffer: 4 * 1024 * 1024 }).catch((error: unknown) => {
+    execute(gitReadExecutable(parentArgs), parentArgs, { cwd, timeout: 10000 }),
+    execute(gitReadExecutable(historyArgs), historyArgs, { cwd, timeout: 10000, maxBuffer: 4 * 1024 * 1024 }).catch((error: unknown) => {
       // 新仓库没有提交时，导航仍然可用；其他错误保持可见。
       if (/does not have any commits|bad default revision/iu.test(error instanceof Error ? error.message : '')) return { stdout: '' };
       throw error;
@@ -883,7 +920,7 @@ export function gitFailureDiagnostics(error: unknown, redact = redactGitOutput):
   return result;
 }
 
-async function mapWithConcurrency<T, R>(items: readonly T[], mapper: (item: T, index: number) => Promise<R>, concurrency = 6): Promise<R[]> {
+async function mapWithConcurrency<T, R>(items: readonly T[], mapper: (item: T, index: number) => Promise<R>, concurrency = 3): Promise<R[]> {
   const results = new Array<R>(items.length);
   let cursor = 0;
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {

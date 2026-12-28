@@ -68,6 +68,7 @@ test('Windows line reads tolerate inconsistent path device IDs and reject actual
   const read = (platform = 'win32') => readLineWorktreeFile(process.cwd(), 'file.txt', true, platform);
   const first = await read();
   assert.deepEqual(first.bytes, content);
+  assert.equal(first.bytes.buffer.byteLength, content.length + 1, 'small files only retain one extra byte to detect growth');
 
   named = { ...named, dev: 0n };
   handles = [opened, opened];

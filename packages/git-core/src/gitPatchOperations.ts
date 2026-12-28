@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, readFile, readlink, realpath } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
-import { GitHistoryReader } from './gitFileHistory.js';
+import { isAbsolute, join } from 'node:path';
+import { GitHistoryReader, readGitPaths } from './gitFileHistory.js';
 
 export interface GitPatchInput { data: string; encoding: 'base64' | 'utf8'; target: 'worktree' | 'index' | 'both'; reverse?: boolean; strip?: number }
 export interface GitPatchFile { path: string; additions: number | null; deletions: number | null }
@@ -38,19 +38,26 @@ function parseStats(bytes: Buffer): GitPatchFile[] {
   return result;
 }
 export async function inspectPatch(reader: GitHistoryReader, bytes: Buffer, input: GitPatchInput) {
-  const forward = parseStats(await reader.run([...applyArgs(input), '--numstat', '-z', '-'], bytes));
-  const backward = parseStats(await reader.run([...applyArgs({ ...input, reverse: !input.reverse }), '--numstat', '-z', '-'], bytes));
+  const [forward, backward] = await Promise.all([input, { ...input, reverse: !input.reverse }].map(async direction =>
+    parseStats(await reader.run([...applyArgs(direction), '--numstat', '-z', '-'], bytes))));
   if (!forward.length && !backward.length) throw fail('EMPTY', '补丁没有可应用的文件变动。');
   return { files: forward, paths: [...new Set([...forward, ...backward].map(file => file.path))].sort() };
 }
 export async function fingerprint(cwd: string, paths: string[], reader: GitHistoryReader, runtime: Runtime, captureFiles = true) {
-  const digest = createHash('sha256').update(await realpath(cwd));
-  const headSha = await reader.revision(); let branch = '';
-  try { branch = (await reader.text(['symbolic-ref', '--quiet', '--short', 'HEAD'])).replace(/\r?\n$/u, ''); }
-  catch (error) { if ((error as { exitCode?: number }).exitCode !== 1) throw error; }
-  digest.update(JSON.stringify([headSha, branch, await reader.text(['ls-files', '--stage', '-z']), await reader.text(['ls-files', '-v', '-z'])]));
-  for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD', 'rebase-merge/git-rebase-todo', 'rebase-merge/done', 'rebase-apply/next', 'sequencer/todo']) {
-    const absolute = resolve(cwd, (await reader.text(['rev-parse', '--git-path', name])).replace(/\r?\n$/u, ''));
+  const markers = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD', 'rebase-merge/git-rebase-todo', 'rebase-merge/done', 'rebase-apply/next', 'sequencer/todo'];
+  const [root, headSha, symbolic, staged, flags, locations] = await Promise.all([
+    realpath(cwd),
+    reader.revision(),
+    reader.text(['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(error => { if (error.exitCode === 1) return ''; throw error; }),
+    reader.text(['ls-files', '--stage', '-z']),
+    reader.text(['ls-files', '-v', '-z']),
+    readGitPaths(cwd, reader, markers),
+  ]);
+  const branch = symbolic.replace(/\r?\n$/u, '');
+  const digest = createHash('sha256').update(root).update(JSON.stringify([headSha, branch, staged, flags]));
+  // Keep missing markers and the order of the original fingerprint.
+  for (const [name, absolute] of locations) {
+    runtime.signal?.throwIfAborted();
     try { digest.update(name + '\0').update(await readFile(absolute)); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && (error as NodeJS.ErrnoException).code !== 'ENOTDIR') throw error; }
   }
   for (const path of captureFiles ? paths : []) {

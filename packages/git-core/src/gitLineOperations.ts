@@ -120,7 +120,8 @@ export async function readLineWorktreeFile(cwd: string, path: string, includeByt
         const opened = await handle.stat(statOptions);
         if (!opened.isFile() || fileVersion(opened, !windows) !== pathVersion) throw fileReplaced();
         const openedVersion = fileVersion(opened, true);
-        const buffer = Buffer.alloc(maximum + 1);
+        // Keep a one-byte growth probe without retaining 8 MiB for each small source file.
+        const buffer = Buffer.alloc(Number(opened.size) + 1);
         let length = 0;
         while (length < buffer.length) {
           const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
@@ -128,7 +129,7 @@ export async function readLineWorktreeFile(cwd: string, path: string, includeByt
           length += bytesRead;
         }
         if (length > maximum) throw fail('TOO_LARGE', '文件超过 8 MiB，不能完整核对逐行操作。');
-        if (fileVersion(await handle.stat(statOptions), true) !== openedVersion) throw fail('CHANGED', '文件在读取期间发生变化，请重新读取差异。');
+        if (length !== Number(opened.size) || fileVersion(await handle.stat(statOptions), true) !== openedVersion) throw fail('CHANGED', '文件在读取期间发生变化，请重新读取差异。');
         if (windows) {
           // Reopen the current path so both volume IDs come from handle stats.
           const current = await lstat(filePath, statOptions);
@@ -149,8 +150,8 @@ export async function readLineWorktreeFile(cwd: string, path: string, includeByt
   throw fail('PATH', '没有选择实际文件。');
 }
 async function state(cwd: string, input: GitLineDiffInput, reader: GitHistoryReader, runtime: Runtime) {
-  const identity = await fingerprint(cwd, [], reader, runtime, false);
-  const [config, attributes, index] = await Promise.all([
+  const [identity, config, attributes, index] = await Promise.all([
+    fingerprint(cwd, [], reader, runtime, false),
     reader.text(['config', '--null', '--list', '--includes']), reader.text(['check-attr', '-z', '--stdin', 'filter', 'diff', 'eol', 'text', 'working-tree-encoding'], input.path + '\0'),
     reader.text(['ls-files', '--stage', '-z', '--', input.path]),
   ]);

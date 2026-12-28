@@ -12,8 +12,33 @@ import { createFileSecretStore } from '../packages/git-server/dist/securityCore.
 import { createDashboardClientLike } from '../apps/desktop/src/renderer/api/clientBootstrap.ts';
 import { buildWorkspaceGitCommandRequest } from '../apps/desktop/src/renderer/features/git/api/workspaceGitCommandClient.ts';
 import { createPatchFileAccess } from '../apps/desktop/src/main/patchFileAccess.ts';
+import { fingerprint } from '../packages/git-core/dist/gitPatchOperations.js';
 
 const exec = promisify(execFile);
+
+test('repository fingerprint batches marker lookups without changing the digest or losing newline paths', async () => {
+  const cwd = await realpath(process.cwd());
+  const markers = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD', 'rebase-merge/git-rebase-todo', 'rebase-merge/done', 'rebase-apply/next', 'sequencer/todo'];
+  const headSha = 'a'.repeat(40);
+  const expected = createHash('sha256').update(cwd).update(JSON.stringify([headSha, 'main', 'index', 'flags']));
+  for (const marker of markers) expected.update(marker + '\0');
+  const digest = expected.digest('hex');
+  for (const prefix of ['missing', 'missing\npath']) {
+    let lookups = 0;
+    const reader = {
+      async revision() { return headSha; },
+      async text(args) {
+        if (args[0] === 'symbolic-ref') return 'main\n';
+        if (args[0] === 'ls-files') return args.includes('--stage') ? 'index' : 'flags';
+        assert.equal(args[0], 'rev-parse');
+        lookups++;
+        return args.filter((_, index) => index > 0 && index % 2 === 0).map(name => join('package.json', prefix, name) + '\n').join('');
+      },
+    };
+    assert.deepEqual(await fingerprint(cwd, [], reader, {}), { branch: 'main', headSha, fingerprint: digest });
+    assert.equal(lookups, prefix.includes('\n') ? markers.length + 1 : 1);
+  }
+});
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' };
 async function fixture(t, unborn = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'astragit-patch-files-'))); const cwd = join(root, 'source'); await mkdir(cwd); const cleanup = []; t.after(async () => { for (const close of cleanup) await close(); await rm(root, { recursive: true, force: true }); });

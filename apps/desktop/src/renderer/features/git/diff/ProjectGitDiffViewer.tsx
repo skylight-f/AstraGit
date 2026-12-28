@@ -3,9 +3,9 @@ import { notifyProjectGitChanged } from '../workbench/projectGitWorkbenchState.j
 import { ColumnsIcon as Columns } from '@phosphor-icons/react/dist/csr/Columns';
 import { FileIcon as File } from '@phosphor-icons/react/dist/csr/File';
 import { RowsIcon as Rows } from '@phosphor-icons/react/dist/csr/Rows';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import type { DashboardClient, GitDiffHunk, GitFileDiff } from '../../../api/apiClient.js';
-import { alignedDiffRows, type DiffCell } from './gitDiffRows.js';
+import { alignedDiffRows, diffLineOrder, type AlignedDiffRow, type DiffCell, type InlineDiffChange } from './gitDiffRows.js';
 import { useApplicationErrorDialog, VisibleApplicationError } from '../../../ui/ApplicationErrorDialog.js';
 import { GitPaneSeparator } from '../components/GitPaneSeparator.js';
 import { gitDiffFileVersions, gitDiffUnavailableMessage, gitUnstagedDiffPreview, type GitDiffPreview } from './gitDiffFeedback.js';
@@ -152,6 +152,14 @@ export function ProjectGitDiffWindow(props: {
   }, [props.embeddedTitle, selectedPath, title]);
 
   const selectedDiff = useMemo(() => (diff && selectedPath ? { ...diff, files: [selectedPath], fileDiffs: diff.fileDiffs.filter((file) => file.newPath === selectedPath || file.oldPath === selectedPath) } : diff), [diff, selectedPath]);
+  const filesByPath = useMemo(() => {
+    const files = new Map<string, GitFileDiff>();
+    for (const file of diff?.fileDiffs ?? []) {
+      const path = file.newPath || file.oldPath;
+      if (!files.has(path)) files.set(path, file);
+    }
+    return files;
+  }, [diff?.fileDiffs]);
 
   async function openExternal() {
     if (!selectedPath || loading || externalBusy || externalLoading) return;
@@ -190,7 +198,7 @@ export function ProjectGitDiffWindow(props: {
               </header>
               <div>
                 {diff.files.map((path) => {
-                  const file = diff.fileDiffs.find(file => (file.newPath || file.oldPath) === path);
+                  const file = filesByPath.get(path);
                   return (
                     <button key={path} type="button" className={path === selectedPath ? 'is-current' : ''} onClick={() => setSelectedPath(path)}>
                       <File aria-hidden="true" />
@@ -247,9 +255,10 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
     onChange={value => setStage(value as NonNullable<GitFileDiff['stage']>)}
     options={versions.flatMap(({ stage }) => stage ? [{ value: stage, label: stageNames[stage] }] : [])}
   /> : null;
-  const order = useMemo(() => file?.hunks.flatMap((hunk, hunkIndex) => !sideBySide
-    ? hunk.lines.flatMap((line, index) => ['addition', 'deletion'].includes(line.type) ? [`${hunkIndex}:${index}`] : [])
-    : alignedDiffRows(hunk).flatMap(row => [row.left, row.right].flatMap(cell => ['addition', 'deletion'].includes(cell.kind) && cell.lineIndex !== undefined ? [`${hunkIndex}:${cell.lineIndex}`] : []))) ?? [], [file, sideBySide]);
+  const lineControls = multipleVersions ? undefined : props.lineControls;
+  const selectable = Boolean(lineControls);
+  const aligned = useMemo(() => singleSided ? undefined : file?.hunks.map(alignedDiffRows), [file?.hunks, singleSided]);
+  const order = useMemo(() => selectable && file ? diffLineOrder(file.hunks, sideBySide ? aligned : undefined) : [], [file, aligned, selectable, sideBySide]);
   useLayoutEffect(() => {
     const container = columns.current;
     const content = hunks.current;
@@ -333,7 +342,8 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
               actionLabel={props.hunkActionLabel}
               onDiscard={props.partitionHunks && !multipleVersions ? props.onHunkDiscard : undefined}
               discardLabel={props.hunkDiscardLabel}
-              lineControls={multipleVersions ? undefined : props.lineControls}
+              rows={aligned?.[index]}
+              lineControls={lineControls}
               order={order}
             />
           ))}
@@ -346,6 +356,7 @@ export function SideBySideDiff(props: SideBySideDiffProps) {
 function TextHunkSection(props: {
   file: GitFileDiff;
   hunk: GitDiffHunk;
+  rows?: AlignedDiffRow[];
   index: number;
   layout: DiffLayout;
   zh: boolean;
@@ -381,23 +392,26 @@ function TextHunkSection(props: {
           </span>
         ) : null}
       </header>
-      <TextHunkDiff hunk={props.hunk} layout={props.layout} zh={props.zh} lineControls={props.lineControls} hunkIndex={props.index} order={props.order} />
+      <TextHunkDiff hunk={props.hunk} rows={props.rows} layout={props.layout} zh={props.zh} lineControls={props.lineControls} hunkIndex={props.index} order={props.order} />
     </section>
   );
 }
 
-function TextHunkDiff(props: { hunk: GitDiffHunk; layout: DiffLayout; zh: boolean; lineControls?: GitDiffLineControls; hunkIndex: number; order: string[] }) {
-  const compareVersions = props.layout === 'side-by-side' || props.layout === 'unified';
-  const rows = useMemo(() => compareVersions ? alignedDiffRows(props.hunk) : [], [props.hunk, compareVersions]);
+const TextHunkDiff = memo(function TextHunkDiff(props: { hunk: GitDiffHunk; rows?: AlignedDiffRow[]; layout: DiffLayout; zh: boolean; lineControls?: GitDiffLineControls; hunkIndex: number; order: string[] }) {
   const paneLabels = {
     added: props.zh ? '新增文件内容' : 'Added file contents',
     deleted: props.zh ? '删除前的文件内容' : 'Deleted file contents',
     unified: props.zh ? '统一差异' : 'Unified diff',
   };
-  const highlightedLines = useMemo(() => ({
-    left: new Map(rows.flatMap((row) => row.left.number !== null && row.left.highlight ? [[row.left.number, row.left.highlight] as const] : [])),
-    right: new Map(rows.flatMap((row) => row.right.number !== null && row.right.highlight ? [[row.right.number, row.right.highlight] as const] : [])),
-  }), [rows]);
+  const highlightedLines = useMemo(() => {
+    if (props.layout !== 'unified') return;
+    const highlights = new Map<number, InlineDiffChange>();
+    for (const { left, right } of props.rows ?? []) {
+      if (left.highlight && left.lineIndex !== undefined) highlights.set(left.lineIndex, left.highlight);
+      if (right.highlight && right.lineIndex !== undefined) highlights.set(right.lineIndex, right.highlight);
+    }
+    return highlights;
+  }, [props.layout, props.rows]);
   return (
     <div className={`project-git-diff-hunk-body astragit-text-diff is-${props.layout}`}>
       {props.layout !== 'side-by-side' ? (
@@ -405,9 +419,7 @@ function TextHunkDiff(props: { hunk: GitDiffHunk; layout: DiffLayout; zh: boolea
           <div className="astragit-diff-lines">
             {props.hunk.lines.map((line, index) => {
               const cell: DiffCell = { lineIndex: index, content: line.content, number: props.layout === 'added' ? line.newLineNumber : line.oldLineNumber, kind: line.type };
-              cell.highlight = line.type === 'deletion' && line.oldLineNumber !== null
-                ? highlightedLines.left.get(line.oldLineNumber)
-                : line.type === 'addition' && line.newLineNumber !== null ? highlightedLines.right.get(line.newLineNumber) : undefined;
+              cell.highlight = highlightedLines?.get(index);
               return <TextDiffLine key={index} cell={cell} unified={props.layout === 'unified'} newNumber={line.newLineNumber} controls={props.lineControls} hunkIndex={props.hunkIndex} order={props.order} zh={props.zh} />;
             })}
           </div>
@@ -421,7 +433,7 @@ function TextHunkDiff(props: { hunk: GitDiffHunk; layout: DiffLayout; zh: boolea
           aria-label={side === 'left' ? (props.zh ? '变更前' : 'Before changes') : (props.zh ? '变更后' : 'After changes')}
         >
           <div className="astragit-diff-lines">
-            {rows.map((row, index) => <TextDiffLine key={index} cell={row[side]}
+            {props.rows?.map((row, index) => <TextDiffLine key={index} cell={row[side]}
               pairedLineIndex={row[side].kind === 'empty' ? row[side === 'left' ? 'right' : 'left'].lineIndex : undefined}
               controls={props.lineControls} hunkIndex={props.hunkIndex} order={props.order} zh={props.zh} />)}
           </div>
@@ -429,7 +441,7 @@ function TextHunkDiff(props: { hunk: GitDiffHunk; layout: DiffLayout; zh: boolea
       ))}
     </div>
   );
-}
+});
 
 function TextDiffLine(props: { cell: DiffCell; pairedLineIndex?: number; unified?: boolean; newNumber?: number | null; controls?: GitDiffLineControls; hunkIndex: number; order: string[]; zh: boolean }) {
   const { cell, controls, hunkIndex, order } = props;

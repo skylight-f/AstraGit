@@ -11,6 +11,7 @@ export type GitDiffUnavailableReason = 'too_large' | 'too_many_files' | 'read_fa
 const maximumBytes = 10 * 1024 * 1024;
 const maximumLines = 150_000;
 const maximumUntracked = 200;
+const concurrentWorkspacePatches = 3;
 const failure = (code: string, message: string, cause?: unknown) => Object.assign(new Error(message), { code, operationStage: 'read', ...(cause ? { cause } : {}) });
 
 /** The renderer parses a standard patch; user diff formatting must not change its grammar. */
@@ -82,8 +83,18 @@ function parseDisplayDiff(text: string, files: string[], parsedFiles?: GitDiffSu
 }
 
 /** No partial stdout is usable, even if it contains a syntactically valid first hunk. */
-export async function readGitDisplayDiff(reader: GitHistoryReader, args: string[], files: string[], noIndex = false): Promise<GitDiffSummary> {
-  try { return parseDisplayDiff(decodeGitDiffRead(await reader.run([...gitDisplayDiffConfig, ...args], undefined, undefined, maximumBytes, noIndex ? [0, 1] : [0])), files); }
+export async function readGitDisplayDiff(reader: GitHistoryReader, args: string[], paths: string[] | Promise<string[]>, noIndex = false): Promise<GitDiffSummary> {
+  // A fixed revision can supply its patch and file list concurrently. Metadata failures
+  // must still reject the read, while a failed patch keeps the complete file list.
+  const [files, patch] = await Promise.all([
+    paths,
+    reader.run([...gitDisplayDiffConfig, ...args], undefined, undefined, maximumBytes, noIndex ? [0, 1] : [0])
+      .then(bytes => ({ bytes }), (error: unknown) => ({ error })),
+  ]);
+  try {
+    if ('error' in patch) throw patch.error;
+    return parseDisplayDiff(decodeGitDiffRead(patch.bytes), files);
+  }
   catch (error) {
     if ((error as { code?: string }).code === 'ASTRAGIT_CANCELLED' || reader.runtime.signal?.aborted) throw error;
     return unavailableGitDiff(files, reasonForError(error), error);
@@ -100,7 +111,7 @@ export function combineGitDisplayDiffs(parts: GitDiffSummary[], files: string[])
 
 /** Workspace snapshots keep usable status/metadata even when the patch is unavailable. */
 export async function readWorkspaceGitDiffs(cwd: string, parseStatus: (text: string) => Pick<GitStatusSummary, 'fileStatuses' | 'clean' | 'conflictFiles'>, runtime: Runtime = {}) {
-  let reader = gitDiffReader(cwd, runtime);
+  const reader = gitDiffReader(cwd, runtime);
   let root: string;
   try { root = (await reader.text(['rev-parse', '--show-toplevel'])).replace(/\r?\n$/u, ''); }
   catch (error) {
@@ -108,7 +119,23 @@ export async function readWorkspaceGitDiffs(cwd: string, parseStatus: (text: str
     if ((error as { exitCode?: number }).exitCode === 128 && /^fatal: (?:not a git repository|this operation must be run in a work tree)/mu.test((error as { stderr?: string }).stderr ?? '')) return null;
     throw failure('ASTRAGIT_GIT_DIFF_READ_FAILED', '无法读取仓库位置，请检查目录权限及 Git 详情。', error);
   }
-  reader = gitDiffReader(root, runtime);
+  return readWorkspaceGitDiffsAtRoot(root, parseStatus, runtime);
+}
+
+async function readUntrackedDiff(reader: GitHistoryReader, path: string) {
+  try {
+    // Embedded repositories are directory status entries, not ordinary untracked files.
+    const entry = await lstat(join(reader.cwd, path));
+    if (!entry.isFile() && !entry.isSymbolicLink()) return unavailableGitDiff([path], 'unsupported_files');
+    return await readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, '--no-index', '--', '/dev/null', path], [path], true);
+  } catch (error) {
+    if (reader.runtime.signal?.aborted || (error as { code?: string }).code === 'ASTRAGIT_CANCELLED') throw error;
+    return unavailableGitDiff([path], reasonForError(error), error);
+  }
+}
+
+export async function readWorkspaceGitDiffsAtRoot(root: string, parseStatus: (text: string) => Pick<GitStatusSummary, 'fileStatuses' | 'clean' | 'conflictFiles'>, runtime: Runtime) {
+  const reader = gitDiffReader(root, runtime);
   const [porcelain, unstagedNames, stagedNames] = await Promise.allSettled([
     readGitDiffMetadata(reader, worktreeStatusArgs),
     readGitDiffMetadata(reader, ['diff', ...gitDisplayDiffMetadataOptions, '--name-only', '-z', '--', '.']),
@@ -123,27 +150,31 @@ export async function readWorkspaceGitDiffs(cwd: string, parseStatus: (text: str
   const unstagedFiles = unstagedNames.value.split('\0').filter(Boolean);
   const stagedFiles = stagedNames.value.split('\0').filter(Boolean);
   const files = [...new Set([...unstagedFiles, ...stagedFiles, ...untracked])];
-  const [unstaged, staged] = await Promise.all([
-    readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, '--', '.'], unstagedFiles),
-    readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, '--cached', '--', '.'], stagedFiles),
+  const trackedReads = Number(unstagedFiles.length > 0) + Number(stagedFiles.length > 0);
+  const readBatch = (start: number, count = concurrentWorkspacePatches) =>
+    Promise.all(untracked.slice(start, start + count).map(path => readUntrackedDiff(reader, path)));
+  const [unstaged, staged, firstBatch] = await Promise.all([
+    unstagedFiles.length ? readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, '--', '.'], unstagedFiles) : parseDisplayDiff('', []),
+    stagedFiles.length ? readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, '--cached', '--', '.'], stagedFiles) : parseDisplayDiff('', []),
+    untracked.length <= maximumUntracked ? readBatch(0, concurrentWorkspacePatches - trackedReads) : [],
   ]);
   const parts: Array<{ stage: NonNullable<GitDiffSummary['fileDiffs'][number]['stage']>; diff: GitDiffSummary }> = [{ stage: 'unstaged', diff: unstaged }, { stage: 'staged', diff: staged }];
   if (untracked.length > maximumUntracked) parts.push({ stage: 'untracked', diff: unavailableGitDiff(untracked, 'too_many_files') });
   else if (!parts.some(part => part.diff.unavailableReason)) {
     let bytes = parts.reduce((sum, part) => sum + Buffer.byteLength(part.diff.diffText), 0);
-    for (const path of untracked) {
+    // Limit simultaneous Git processes and consume each batch in status order.
+    batches: for (let start = 0; start < untracked.length;) {
       runtime.signal?.throwIfAborted();
-      try {
-        // Embedded repositories are directory status entries, not ordinary untracked files.
-        const entry = await lstat(join(root, path));
-        if (!entry.isFile() && !entry.isSymbolicLink()) { parts.push({ stage: 'untracked', diff: unavailableGitDiff(untracked, 'unsupported_files') }); break; }
-        const diff = await readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, '--no-index', '--', '/dev/null', path], [path], true);
-        parts.push({ stage: 'untracked', diff }); bytes += Buffer.byteLength(diff.diffText);
-        if (diff.unavailableReason) break;
-        if (bytes > maximumBytes) { parts.push({ stage: 'untracked', diff: unavailableGitDiff(untracked, 'too_large') }); break; }
-      } catch (error) {
-        if (runtime.signal?.aborted) throw error;
-        parts.push({ stage: 'untracked', diff: unavailableGitDiff(untracked, reasonForError(error), error) }); break;
+      const diffs = start === 0 ? firstBatch : await readBatch(start);
+      start += diffs.length;
+      for (const diff of diffs) {
+        parts.push({ stage: 'untracked', diff });
+        if (diff.unavailableReason) break batches;
+        bytes += Buffer.byteLength(diff.diffText);
+        if (bytes > maximumBytes) {
+          parts.push({ stage: 'untracked', diff: unavailableGitDiff(untracked, 'too_large') });
+          break batches;
+        }
       }
     }
   }

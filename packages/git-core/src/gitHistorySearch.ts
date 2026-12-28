@@ -17,12 +17,17 @@ export function validateHistorySearch(query: GitHistorySearchQuery) {
 }
 
 export async function captureHistorySearchScope(cwd: string, ref: string | undefined, runtime: Runtime, scope: GitHistorySearchQuery['scope'] = 'all'): Promise<GitHistorySearchScope> {
-  const reader = new GitHistoryReader(cwd, runtime); await reader.initialize();
-  const replacements = await reader.text(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/replace']);
-  if (ref !== undefined) { const revision = await reader.revision(ref); return { root: await realpath(cwd), revisions: revision ? [revision] : [], replacements }; }
+  const reader = new GitHistoryReader(cwd, runtime);
+  let head: string | undefined;
+  if (ref !== undefined || scope === 'all') head = await reader.initializeWithRevision(ref);
+  else await reader.initialize();
   // Do not include refs/stash, notes or replacement refs in ordinary repository history.
   const namespaces = scope === 'local' ? ['refs/heads'] : ['refs/heads', 'refs/remotes', 'refs/tags'];
-  const rows = await reader.text(['for-each-ref', '--format=%(refname) %(objecttype) %(objectname) %(*objecttype) %(*objectname)', ...namespaces]);
+  const [root, replacements, rows] = await Promise.all([
+    realpath(cwd),
+    reader.text(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/replace']),
+    ref === undefined ? reader.text(['for-each-ref', '--format=%(refname) %(objecttype) %(objectname) %(*objecttype) %(*objectname)', ...namespaces]) : '',
+  ]);
   const revisions = new Set<string>();
   for (const line of rows.split('\n').filter(Boolean)) {
     const [name, type, object, peeledType, peeledObject] = line.split(' ');
@@ -33,21 +38,22 @@ export async function captureHistorySearchScope(cwd: string, ref: string | undef
       catch (error) { if ((error as { code?: string }).code !== 'ASTRAGIT_GIT_FILE_HISTORY_REVISION_INVALID') throw error; }
     }
   }
-  if (scope === 'all') {
-    const head = await reader.revision();
-    if (head) revisions.add(head);
-  }
-  return { root: await realpath(cwd), revisions: [...revisions].sort(), replacements };
+  if (head) revisions.add(head);
+  return { root, revisions: [...revisions].sort(), replacements };
 }
 
 /** Search immutable roots, stream all metadata, and stop after one extra match. */
-export async function searchHistoryScope(cwd: string, scope: GitHistorySearchScope, query: GitHistorySearchQuery, offset: number, runtime: Runtime): Promise<{ commits: GitHistorySearchCommit[]; hasMore: boolean }> {
+export async function searchHistoryScope(cwd: string, existing: GitHistorySearchScope | undefined, query: GitHistorySearchQuery, offset: number, runtime: Runtime) {
   const settings = validateHistorySearch(query);
+  const scope = existing ?? await captureHistorySearchScope(cwd, settings.ref, runtime, settings.scope);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2_147_483_000 || scope.root !== await realpath(cwd) || scope.revisions.some(item => !sha.test(item))) throw fail('INVALID', '历史范围或分页位置无效。');
-  if (!scope.revisions.length) return { commits: [], hasMore: false };
-  const reader = new GitHistoryReader(cwd, runtime); await reader.initialize();
+  const reader = new GitHistoryReader(cwd, runtime);
+  if (existing) await reader.initialize();
+  if (!scope.revisions.length) return { scope, page: { commits: [], hasMore: false } };
   const checkReplacements = async () => { if (scope.replacements !== await reader.text(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/replace'])) throw fail('CHANGED', 'Git 替代对象已变化，请重新载入历史范围。'); };
-  await checkReplacements();
+  // A freshly captured scope already checked the root and read replacement refs.
+  // Cursor requests must revalidate both before using the saved revision set.
+  if (existing) await checkReplacements();
   const commits: GitHistorySearchCommit[] = []; const fields: string[] = []; let matched = 0; let retained = 0;
   const complete = Symbol('history-page-complete');
   const parser = gitHistoryFieldConsumer(field => {
@@ -75,5 +81,5 @@ export async function searchHistoryScope(cwd: string, scope: GitHistorySearchSco
     if (error === complete) hasMore = true; else throw error;
   }
   await checkReplacements();
-  return { commits, hasMore };
+  return { scope, page: { commits, hasMore } };
 }

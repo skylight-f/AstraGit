@@ -3,7 +3,7 @@ import { generateGitModelText } from './gitModelTextGeneration.js';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { PassThrough } from 'node:stream';
-import { getGitDiff, getGitStatus, type GitArchiveResult, type GitCodeReviewInput } from '@astragit/git-core';
+import { getGitDiff, getGitStatus, prepareGitReads, type GitArchiveResult, type GitCodeReviewInput } from '@astragit/git-core';
 import {
   ArtifactStore,
   AuditLogRepository,
@@ -71,6 +71,7 @@ export interface RunningGitServer {
 }
 
 export async function startGitServer(options: StartGitServerOptions): Promise<RunningGitServer> {
+  prepareGitReads();
   const dataDirectory = options.dataDirectory;
   const hostModels = options.hostModels;
   const projects = new ProjectStore(dataDirectory, options.sshProject);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alignedDiffRows, replacementHighlight } from '../apps/desktop/src/renderer/features/git/diff/gitDiffRows.ts';
+import { alignedDiffRows, diffLineOrder, replacementHighlight } from '../apps/desktop/src/renderer/features/git/diff/gitDiffRows.ts';
 import { gitDiffFileVersions, gitUnstagedDiffPreview } from '../apps/desktop/src/renderer/features/git/diff/gitDiffFeedback.ts';
 import { loadGitHistorySelection } from '../apps/desktop/src/renderer/features/git/history/gitHistorySelection.ts';
 
@@ -74,6 +74,8 @@ test('aligned replacements retain original content and authoritative line number
   ] };
   const before = JSON.stringify(hunk);
   const rows = alignedDiffRows(hunk);
+  assert.deepEqual(diffLineOrder([hunk], [rows]), ['0:1', '0:3', '0:2', '0:5']);
+  assert.deepEqual(diffLineOrder([hunk]), ['0:1', '0:2', '0:3', '0:5']);
   for (const side of ['left', 'right']) {
     const number = side === 'left' ? 'oldLineNumber' : 'newLineNumber';
     assert.deepEqual(rows.map(row => row[side]).filter(cell => cell.number !== null).map(cell => [cell.number, cell.content]), hunk.lines.filter(line => line[number] !== null).map(line => [line[number], line.content]));
@@ -89,6 +91,12 @@ test('aligned replacements retain original content and authoritative line number
 });
 
 test('inline highlights preserve Unicode, whitespace and literal source text', () => {
+  // Cover both a shared high surrogate and a shared low surrogate.
+  for (const right of ['😁', '\u{1FA00}']) {
+    const result = replacementHighlight('字😀b', '字' + right + 'b');
+    assert.deepEqual(result.left, { before: '字', changed: '😀', after: 'b' });
+    assert.deepEqual(result.right, { before: '字', changed: right, after: 'b' });
+  }
   for (const [original, modified] of [
     ['  const label = "😀旧值";\t', '  const label = "😁新值";\t'],
     ['<view hidden="true">', '<view hidden="false">'],

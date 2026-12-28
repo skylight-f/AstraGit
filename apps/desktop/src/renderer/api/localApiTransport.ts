@@ -5,8 +5,14 @@ export interface LocalApiTransport {
   requestStream<T>(path: string, init: RequestInit, onEvent: (event: T) => void, options?: { timeoutMs?: number }): Promise<void>;
 }
 
+export interface LocalApiHostReply {
+  status: number;
+  data?: Uint8Array;
+  retryAfter?: string;
+}
+
 export interface LocalApiConnection {
-  requestViaHost?: (path: string, init: RequestInit) => Promise<Response>;
+  requestViaHost?: (path: string, init: RequestInit) => Promise<Response | LocalApiHostReply>;
   baseUrl: string;
   apiToken: string;
 }
@@ -55,6 +61,15 @@ export class AstraGitApiError extends Error {
 
 const localApiReadTimeoutMs = 30_000;
 const localApiMutationTimeoutMs = 150_000;
+const hostJsonDecoder = new TextDecoder();
+
+function asResponse(reply: Response | LocalApiHostReply): Response {
+  if ('ok' in reply) return reply;
+  return new Response(reply.data?.length ? new Uint8Array(reply.data) : null, {
+    status: reply.status,
+    headers: reply.retryAfter ? { 'retry-after': reply.retryAfter } : undefined,
+  });
+}
 
 export function isLikelyLocalServerConnectionError(error: unknown): boolean {
   if (error instanceof TypeError) return true;
@@ -86,7 +101,7 @@ export function createLocalApiTransport(options: { getConnection(): LocalApiConn
     headers.set('content-type', 'application/json');
     const timeoutMs = streamOptions?.timeoutMs ?? 120_000;
     const signal = timeoutMs === 0 ? init.signal : init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
-    const response = await (connection.requestViaHost?.(path, { ...init, headers, signal }) ?? fetch(`${connection.baseUrl}${path}`, { ...init, headers, signal }));
+    const response = asResponse(await (connection.requestViaHost?.(path, { ...init, headers, signal }) ?? fetch(`${connection.baseUrl}${path}`, { ...init, headers, signal })));
     if (!response.ok) throw await responseError(response, path);
     if (!response.body) throw new Error('生成响应为空。');
     const reader = response.body.getReader();
@@ -131,8 +146,15 @@ async function requestOnce<T>(connection: LocalApiConnection, path: string, init
     const externalTool = (init?.method ?? 'GET').toUpperCase() === 'POST' && /^\/api\/projects\/[^/]+\/git\/workbench\/repositories\/[^/]+\/external-tool$/u.test(path);
     const timeoutMs = reading ? localApiReadTimeoutMs : externalTool ? 4 * 60 * 60_000 : rebase ? 30 * 60_000 : localApiMutationTimeoutMs;
     const result = await runWithReadTimeout({ ...init, headers }, path, timeoutMs, async (timedInit) => {
-      const response = await (connection.requestViaHost?.(path, timedInit) ?? fetch(`${connection.baseUrl}${path}`, timedInit));
-      status = response.status;
+      const reply = await (connection.requestViaHost?.(path, timedInit) ?? fetch(`${connection.baseUrl}${path}`, timedInit));
+      status = reply.status;
+      // The host already delivered complete bytes. Avoid copying large patches
+      // into a Response and reading its stream back just to parse JSON.
+      if (!('ok' in reply) && status >= 200 && status < 300) {
+        if (status === 204 || !reply.data?.length) return undefined as T;
+        return JSON.parse(hostJsonDecoder.decode(reply.data)) as T;
+      }
+      const response = asResponse(reply);
       if (!response.ok) throw await responseError(response, path);
       if (response.status === 204 || response.headers.get('content-length') === '0') return undefined as T;
       return (await response.json()) as T;

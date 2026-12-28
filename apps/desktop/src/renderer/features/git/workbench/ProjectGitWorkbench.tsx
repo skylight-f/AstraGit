@@ -14,7 +14,7 @@ import { GitContextMenu, GitMenuActionDialog } from '../components/GitContextMen
 import { GitPaneSeparator, GitSidebarSeparator } from '../components/GitPaneSeparator.js';
 import { stagedCommitUnits } from '../changes/sourceGitState.js';
 import { ProjectSourceChanges } from '../changes/ProjectSourceChanges.js';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArchiveIcon as Archive } from '@phosphor-icons/react/dist/csr/Archive';
 import { ArrowsClockwiseIcon as ArrowsClockwise } from '@phosphor-icons/react/dist/csr/ArrowsClockwise';
@@ -117,6 +117,7 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
   const sshSignInLabel = zh ? '重新登录 SSH' : 'Sign in to SSH';
   const sshAddress = props.project.ssh ? projectAddress(props.project) : null;
   const needsSshSignIn = sshSignInError !== null;
+  const visibleCommits = useMemo(() => allCommits.filter(({ repository }) => repository.id === selectedRepository?.id), [allCommits, selectedRepository?.id]);
 
   const historyReferences = tab === 'log' && selectedRepository ? ([
     ['heads', zh ? '本地' : 'Local', selectedRepository.snapshot.localBranches],
@@ -663,7 +664,7 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
               onExportSeries={(repository, revisions) => setPatchRequest({ repository, mode: 'export', scope: 'series', revisions })}
               onExportComparison={(repository, revisions, path) => setPatchRequest({ repository, mode: 'export', scope: 'range', baseRef: revisions[0], targetRef: revisions[1], paths: path ? [path] : undefined })}
               onCommitMenu={(event, repository, ref, commits, position) => showGitContextMenu(event, { kind: 'commit', repositoryId: repository.id, ref, commits }, position)}
-              commits={allCommits.filter(({ repository }) => repository.id === selectedRepository?.id)}
+              commits={visibleCommits}
               historyLoading={historyLoading}
               historyError={historyError}
               historyHasMore={historyPage?.key === historyKey && historyPage.hasMore}

@@ -1,8 +1,10 @@
 export type { GitCodeReviewInput, GitCodeReviewScope, GitCodeReviewReport, GitCodeReviewFinding, GitCodeReviewEvent } from './gitCodeReviewTypes.js';
 export { resolveSshWorkspaceLocation } from './sshGitTransport.js';
 import { parseGitUnifiedDiff } from './gitUnifiedDiff.js';
-import { readRepositoryContext, readRepositoryStatus, readRepositoryClean, readRepositoryRoot, readRootWorktreeStatus } from './gitRepositoryState.js';
-import { gitDiffReader, gitDisplayDiffOptions, gitDisplayDiffMetadataOptions, readGitDiffMetadata, readGitDisplayDiff, readWorkspaceGitDiffs, type GitDiffUnavailableReason } from './gitDiffReader.js';
+import { gitReadExecutable } from './gitReadExecutable.js';
+export { gitReadExecutable, prepareGitReads } from './gitReadExecutable.js';
+import { readRepositoryContext, readRepositoryStatus, readRepositoryClean, readRepositoryRoot, readRootWorktreeStatus, readSnapshotContext, readRepositoryRevision } from './gitRepositoryState.js';
+import { gitDiffReader, gitDisplayDiffOptions, gitDisplayDiffMetadataOptions, readGitDiffMetadata, readGitDisplayDiff, readWorkspaceGitDiffs, readWorkspaceGitDiffsAtRoot, type GitDiffUnavailableReason } from './gitDiffReader.js';
 import { readGitArchivePreview, writeGitArchive } from './gitArchive.js';
 export { parseGitArchiveInput } from './gitArchive.js';
 export type { GitArchiveInput, GitArchiveFormat, GitArchivePreview, GitArchiveResult } from './gitArchive.js';
@@ -754,11 +756,12 @@ async function defaultGitCommandRunner(cwd: string, args: string[], input?: stri
   await execution?.onCommand?.(formatGitCommand(args, input !== undefined));
   execution?.signal?.throwIfAborted();
   return new Promise((resolveResult, reject) => {
-    const child = spawn('git', args, {
+    const env = { ...process.env, ...gitDirectoryEnvironment, GIT_TERMINAL_PROMPT: '0', ...execution?.env, LANG: 'C', LC_ALL: 'C' };
+    const child = spawn(gitReadExecutable(args, env), args, {
       cwd,
       detached: process.platform !== 'win32',
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, ...gitDirectoryEnvironment, GIT_TERMINAL_PROMPT: '0', ...execution?.env, LANG: 'C', LC_ALL: 'C' },
+      env,
     });
     let stdout = '';
     let stderr = '';
@@ -1065,10 +1068,18 @@ export async function getProjectGitInitialChanges(cwd: string, signal?: AbortSig
   return { repositoryName: basename(cwd), fileStatuses, conflictFiles };
 }
 
-async function readProjectGitIndexFingerprint(cwd: string): Promise<string> {
+async function readIndexEntries(cwd: string): Promise<string> {
   // Stage entries include names, modes, blob identities and unresolved stages.
   // Reading them does not create trees or alter the user's index.
-  return createHash('sha256').update(await requireGitStdout(cwd, ['ls-files', '--stage', '-z'])).digest('hex');
+  return requireGitStdout(cwd, ['ls-files', '--stage', '-z']);
+}
+
+function indexFingerprintFor(entries: string): string {
+  return createHash('sha256').update(entries).digest('hex');
+}
+
+async function readProjectGitIndexFingerprint(cwd: string): Promise<string> {
+  return indexFingerprintFor(await readIndexEntries(cwd));
 }
 
 export async function getProjectGitRepositorySettings(cwd: string) {
@@ -1157,7 +1168,12 @@ async function historySearchRead<T>(read: () => Promise<T>): Promise<T> {
 export function getProjectGitHistorySearchScope(cwd: string, ref?: string, signal?: AbortSignal, scope?: GitHistorySearchQuery['scope']) {
   return historySearchRead(() => captureHistorySearchScope(cwd, ref, fileHistoryRuntime(signal), scope));
 }
-export function queryProjectGitHistoryScope(cwd: string, scope: GitHistorySearchScope, query: GitHistorySearchQuery, offset: number, signal?: AbortSignal) { return historySearchRead(() => searchHistoryScope(cwd, scope, query, offset, fileHistoryRuntime(signal))); }
+export function readProjectGitHistoryPage(cwd: string, scope: GitHistorySearchScope | undefined, query: GitHistorySearchQuery, offset: number, signal?: AbortSignal) {
+  return historySearchRead(() => searchHistoryScope(cwd, scope, query, offset, fileHistoryRuntime(signal)));
+}
+export async function queryProjectGitHistoryScope(cwd: string, scope: GitHistorySearchScope, query: GitHistorySearchQuery, offset: number, signal?: AbortSignal) {
+  return (await readProjectGitHistoryPage(cwd, scope, query, offset, signal)).page;
+}
 export function getProjectGitTrackedFiles(cwd: string, query: GitTrackedFileQuery = {}, signal?: AbortSignal) { return readTrackedFiles(cwd, query, fileHistoryRuntime(signal)); }
 export function getProjectGitFileHistory(cwd: string, query: GitFileHistoryQuery, signal?: AbortSignal) { return readFileHistory(cwd, query, fileHistoryRuntime(signal)); }
 export function getProjectGitFileRevision(cwd: string, query: GitFileRevisionQuery, signal?: AbortSignal) { return readFileRevision(cwd, query, fileHistoryRuntime(signal)); }
@@ -1320,6 +1336,10 @@ export async function getProjectGitSkipPreview(cwd: string, kind: 'rebase' | 'ch
 
 async function readRemotePushTarget(cwd: string, remote: string): Promise<{ urls: string[]; fingerprint: string }> {
   const { stdout } = await runGit(cwd, ['remote', 'get-url', '--push', '--all', remote]);
+  return remotePushTarget(remote, stdout);
+}
+
+function remotePushTarget(remote: string, stdout: string) {
   return { urls: stdout.split(/\r?\n/u).filter(Boolean), fingerprint: createHash('sha256').update(JSON.stringify([remote, stdout])).digest('hex') };
 }
 
@@ -1354,68 +1374,98 @@ export async function getProjectGitTagTarget(cwd: string, revision: string, sign
   });
 }
 
+async function readSnapshotTags(root: string, headSha: string | undefined) {
+  const headTags = () => readGitStdout(root, ['tag', '--points-at', 'HEAD', '--sort=-creatordate']).then(splitLines);
+  const output = await gitDiffReader(root, fileHistoryRuntime()).text([
+    'for-each-ref', '--sort=-creatordate', '--format=%(refname)%09%(objectname)%09%(*objectname)%09%(*objecttype)', 'refs/tags/',
+  ]).catch(() => null);
+  if (output === null) {
+    const tags = splitLines(await readGitStdout(root, ['tag', '--sort=-creatordate']));
+    return { tags, headTags: await headTags() };
+  }
+  const tags: string[] = [], matching: string[] = [];
+  let nested = false;
+  for (const row of splitLines(output)) {
+    const [ref, object, peeled, type] = row.split('\t');
+    const name = ref!.slice('refs/tags/'.length);
+    tags.push(name);
+    if (headSha && (object === headSha || peeled === headSha)) matching.push(name);
+    if (type === 'tag') nested = true;
+  }
+  // The format dereferences a single annotated tag. Let Git handle longer chains.
+  return { tags, headTags: nested ? await headTags() : matching };
+}
+
+async function readSnapshotRefs(root: string, headSha: string | undefined) {
+  const [{ context, refs, urls }, { tags, headTags }, reflogText] = await Promise.all([
+    readSnapshotContext(root, fileHistoryRuntime(), headSha),
+    readSnapshotTags(root, headSha),
+    readGitStdout(root, ['reflog', '-n', '120', '--format=%gs']),
+  ]);
+  const parsedBranchTracking = parseProjectGitBranchTracking(refs, context.remotes);
+  const target = !context.detached && Object.hasOwn(parsedBranchTracking.upstreamRefs, context.branch)
+    ? parsedBranchTracking.upstreamRefs[context.branch] : undefined;
+  const known = target?.startsWith('refs/remotes/') ? Object.hasOwn(parsedBranchTracking.remoteHeads, target.slice(13))
+    : target?.startsWith('refs/heads/') && Object.hasOwn(parsedBranchTracking.localHeads, target.slice(11));
+  const upstream = known ? parsedBranchTracking.upstreams[context.branch] || null
+    : target ? await readGitStdout(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']) || null : null;
+  // Reuse Git's tracking counts only when the ref and the current HEAD agree.
+  const tracking = upstream && !context.detached && parsedBranchTracking.upstreams[context.branch] === upstream &&
+    parsedBranchTracking.localHeads[context.branch] === context.headSha ? parsedBranchTracking.divergences[context.branch] : undefined;
+  const log = ['-c', 'core.quotePath=false', 'log', '--topo-order', '-n', '200', '--date=iso-strict', '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P'];
+  const [recentText, divergence, outgoingText, recentRefs, remoteDetails] = await Promise.all([
+    readGitStdout(root, [...log, '--branches', '--remotes', '--tags', ...(context.headSha ? [context.headSha] : [])]),
+    upstream && !tracking ? readGitStdout(root, ['rev-list', '--left-right', '--count', `${upstream}...HEAD`]) : '',
+    upstream && tracking?.ahead !== 0 ? readGitStdout(root, [...log, `${upstream}..HEAD`]) : '',
+    readProjectGitRecentRefs(root, reflogText, context, tags),
+    Promise.all(context.remotes.map(async name => {
+      const endpoints = urls?.get(name);
+      const [fetchUrl, push] = endpoints
+        ? [endpoints.fetch.trim(), remotePushTarget(name, endpoints.push.join('\n') + '\n')] as const
+        : await Promise.all([readGitStdout(root, ['remote', 'get-url', name]), readRemotePushTarget(root, name).catch(() => null)]);
+      return { name, fetchUrl: redactGitOutput(fetchUrl), pushUrl: redactGitOutput(push?.urls[0] ?? ''), ...(push ? { pushUrls: push.urls.map(redactGitOutput), pushFingerprint: push.fingerprint } : {}) };
+    })),
+  ]);
+  const [behindText = '0', aheadText = '0'] = divergence.split(/\s+/u);
+  return {
+    context, upstream, tags, headTags, parsedBranchTracking, recentText, outgoingText, recentRefs, remoteDetails,
+    ahead: tracking?.ahead ?? (Number.parseInt(aheadText, 10) || 0),
+    behind: tracking?.behind ?? (Number.parseInt(behindText, 10) || 0),
+  };
+}
+
 /** 为项目 Git 工作台读取单仓完整快照；所有字段都来自当前本机仓库。 */
 export async function getProjectGitRepositorySnapshot(cwd: string, options: { requireRoot?: boolean } = {}): Promise<ProjectGitRepositorySnapshot> {
-  const context = await getGitRepositoryContext(cwd);
-  if (options.requireRoot && (!context.isRepository || canonicalFilesystemPath(context.topLevel) !== canonicalFilesystemPath(cwd))) {
+  const location = await readRepositoryRevision(cwd, fileHistoryRuntime());
+  const root = location?.root;
+  if (options.requireRoot && (!root || root !== canonicalFilesystemPath(cwd))) {
     throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', `无法读取 Git 仓库 ${cwd}，请检查目录权限和仓库状态。`);
   }
-  if (!context.isRepository) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', 'The selected directory is not a Git repository.');
-  const [workspace, upstreamText, tagsText, headTagsText, reflogText, stashText, recentText, indexFingerprint] = await Promise.all([
-    readWorkspaceGitDiffs(context.topLevel, parseGitPorcelainStatus, fileHistoryRuntime()),
-    readGitStdout(context.topLevel, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']),
-    readGitStdout(context.topLevel, ['tag', '--sort=-creatordate']),
-    readGitStdout(context.topLevel, ['tag', '--points-at', 'HEAD', '--sort=-creatordate']),
-    readGitStdout(context.topLevel, ['reflog', '-n', '120', '--format=%gs']),
-    readGitStdout(context.topLevel, ['stash', 'list', '--format=%gd%x1f%H%x1f%s%x1f%an%x1f%aI']),
-    readGitStdout(context.topLevel, [
-      '-c',
-      'core.quotePath=false',
-      'log',
-      '--branches',
-      '--remotes',
-      '--tags',
-      '--topo-order',
-      '-n',
-      '200',
-      '--date=iso-strict',
-      '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P',
-      ...(context.headSha ? [context.headSha] : []),
-    ]),
-    readProjectGitIndexFingerprint(context.topLevel).catch(() => undefined),
+  if (!root) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', 'The selected directory is not a Git repository.');
+  const index = readIndexEntries(root).catch(() => undefined);
+  const [workspace, references, stashText, indexFingerprint, integrationState, submodules] = await Promise.all([
+    readWorkspaceGitDiffsAtRoot(root, parseGitPorcelainStatus, fileHistoryRuntime()),
+    readSnapshotRefs(root, location.revision),
+    readGitStdout(root, ['stash', 'list', '--format=%gd%x1f%H%x1f%s%x1f%an%x1f%aI']),
+    index.then(entries => entries === undefined ? undefined : indexFingerprintFor(entries)),
+    readIntegrationState(root),
+    readRegisteredSubmodules(root, index),
   ]);
-  if (!workspace) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', '读取期间仓库已不可用，请刷新仓库列表。');
   const { status, ...diffs } = workspace;
-  const upstream = upstreamText || null;
-  const tags = splitLines(tagsText);
-  const [divergence, outgoingText, recentRefs, integrationState, remoteDetails, branchTracking] = await Promise.all([
-    upstream ? readGitStdout(context.topLevel, ['rev-list', '--left-right', '--count', `${upstream}...HEAD`]) : '',
-    upstream ? readGitStdout(context.topLevel, ['-c', 'core.quotePath=false', 'log', '--topo-order', '-n', '200', '--date=iso-strict', '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P', `${upstream}..HEAD`]) : '',
-    readProjectGitRecentRefs(context.topLevel, reflogText, context, tags),
-    readIntegrationState(context.topLevel),
-    Promise.all(
-      context.remotes.map(async (name) => {
-        const [fetchUrl, push] = await Promise.all([readGitStdout(context.topLevel, ['remote', 'get-url', name]), readRemotePushTarget(context.topLevel, name).catch(() => null)]);
-        return { name, fetchUrl: redactGitOutput(fetchUrl), pushUrl: redactGitOutput(push?.urls[0] ?? ''), ...(push ? { pushUrls: push.urls.map(redactGitOutput), pushFingerprint: push.fingerprint } : {}) };
-      }),
-    ),
-    readGitStdout(context.topLevel, ['for-each-ref', '--format=%(refname:lstrip=2)%09%(upstream:short)%09%(upstream:track)%09%(objectname)%09%(upstream)%09%(refname)%09%(symref)%09%(upstream:remotename)%09%(upstream:remoteref)', 'refs/heads/', 'refs/remotes/'], { ...process.env, LANG: 'C', LC_ALL: 'C' }),
-  ]);
-  const parsedBranchTracking = parseProjectGitBranchTracking(branchTracking, context.remotes);
-  const [behindText = '0', aheadText = '0'] = divergence.split(/\s+/u);
+  const { context, upstream, tags, parsedBranchTracking, recentText, outgoingText, recentRefs, remoteDetails, ahead, behind } = references;
   return {
     indexFingerprint,
     branch: context.branch,
     detached: context.detached,
-    headTags: splitLines(headTagsText),
+    headTags: references.headTags,
     headSha: context.headSha,
     upstream,
     integrationState,
     ...(integrationState === 'cherry_pick' || integrationState === 'revert' ? { integrationNoCommit: await readIntegrationNoCommit(context.topLevel) } : {}),
     rebaseEdit: integrationState === 'rebase' ? await readRebaseEditState(context.topLevel, context.headSha, args => runGit(context.topLevel, args)) : null,
-    submodules: await readRegisteredSubmodules(context.topLevel),
-    ahead: Number.parseInt(aheadText, 10) || 0,
-    behind: Number.parseInt(behindText, 10) || 0,
+    submodules,
+    ahead,
+    behind,
     clean: status.clean,
     fileStatuses: status.fileStatuses,
     conflictFiles: status.conflictFiles,
@@ -1440,39 +1490,44 @@ export async function getProjectGitRepositorySnapshot(cwd: string, options: { re
   };
 }
 
+/** Core reads accept a subdirectory, but a selected workbench repository must still be the exact root. */
+async function readQueryLocation(cwd: string, options: { requireRoot?: boolean }, ref: string, signal?: AbortSignal) {
+  const location = await readRepositoryRevision(cwd, fileHistoryRuntime(signal), ref);
+  if (!location || (options.requireRoot && location.root !== await realpath(cwd))) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', '仓库不可用。');
+  return location;
+}
+
 /** 分页读取拓扑历史；分支引用先解析为提交，避免被解释为命令选项。 */
-export async function getProjectGitHistory(cwd: string, offset = 0, ref?: string): Promise<{ commits: GitRecentCommit[]; hasMore: boolean }> {
+export async function getProjectGitHistory(cwd: string, offset = 0, ref?: string, options: { requireRoot?: boolean } = {}): Promise<{ commits: GitRecentCommit[]; hasMore: boolean }> {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000) throw gitCoreError('ASTRAGIT_GIT_HISTORY_OFFSET_INVALID', '历史分页位置无效。');
-  const context = await getGitRepositoryContext(cwd);
-  if (!context.isRepository) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', '仓库不可用。');
-  if (!context.headSha && !context.localBranches.length && !context.remoteBranches.length) return { commits: [], hasMore: false };
+  const { root, revision: head } = await readQueryLocation(cwd, options, 'HEAD');
+  if (!head) {
+    const context = await getGitRepositoryContext(root);
+    if (!context.headSha && !context.localBranches.length && !context.remoteBranches.length) return { commits: [], hasMore: false };
+  }
   // 工作区历史只包含分支、标签与当前 HEAD，贮藏的内部提交在贮藏页查看。
-  const revisions = ref ? [await resolveCommit(cwd, ref)] : ['--branches', '--remotes', '--tags', ...(context.headSha ? [context.headSha] : [])];
-  const output = await requireGitStdout(cwd, ['log', '--topo-order', `--skip=${offset}`, '-n', '201', '--date=iso-strict', '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P', ...revisions, '--']);
+  const revisions = ref ? [await resolveCommit(root, ref)] : ['--branches', '--remotes', '--tags', ...(head ? [head] : [])];
+  const output = await requireGitStdout(root, ['log', '--topo-order', `--skip=${offset}`, '-n', '201', '--date=iso-strict', '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P', ...revisions, '--']);
   const commits = parseRecentCommits(output);
   return { commits: commits.slice(0, 200), hasMore: commits.length > 200 };
 }
 
-async function readRegisteredSubmodules(cwd: string): Promise<{ path: string; initialized: boolean }[]> {
+async function readRegisteredSubmodules(cwd: string, index: Promise<string | undefined>): Promise<{ path: string; initialized: boolean }[]> {
+  if (!await lstat(join(cwd, '.gitmodules')).catch(() => null)) return [];
   const raw = await readGitStdout(cwd, ['config', '-z', '--file', '.gitmodules', '--get-regexp', '^submodule\\..*\\.path$']);
   const paths = raw
     .split('\0')
     .filter(Boolean)
     .map((record) => record.slice(record.indexOf('\n') + 1));
-  const modules: { path: string; initialized: boolean }[] = [];
-  for (const path of paths) {
-    requireRepositoryPaths(cwd, [path]);
-    const indexEntry = await requireGitStdout(cwd, ['--literal-pathspecs', 'ls-files', '--stage', '--', path]);
-    if (!indexEntry.startsWith('160000 ')) continue;
-    modules.push({
-      path,
-      initialized: await lstat(join(cwd, path, '.git')).then(
-        () => true,
-        () => false,
-      ),
-    });
-  }
-  return modules;
+  if (!paths.length) return [];
+  requireRepositoryPaths(cwd, paths);
+  const entries = await index ?? await readIndexEntries(cwd);
+  const gitlinks = new Set<string>();
+  for (const match of entries.matchAll(/(?:^|\0)160000 [a-f0-9]+ [0-3]\t([^\0]+)/gu)) gitlinks.add(match[1]!);
+  return mapWithConcurrency(paths.filter(path => gitlinks.has(path)), 8, async path => ({
+    path,
+    initialized: await lstat(join(cwd, path, '.git')).then(() => true, () => false),
+  }));
 }
 
 async function readIntegrationState(cwd: string): Promise<'merge' | 'rebase' | 'cherry_pick' | 'revert' | 'am' | null> {
@@ -2272,29 +2327,29 @@ function requireNamedCurrentBranch(context: GitRepositoryContext): string {
 }
 
 /** 读取一个精确提交或贮藏的文件和差异，供独立 Repository Diff 与历史检查器复用。 */
-export async function getProjectGitCommitDetail(cwd: string, commitHash: string, signal?: AbortSignal): Promise<ProjectGitCommitDetail> {
+export async function getProjectGitCommitDetail(cwd: string, commitHash: string, signal?: AbortSignal, options: { requireRoot?: boolean } = {}): Promise<ProjectGitCommitDetail> {
   signal?.throwIfAborted();
-  const context = await getGitRepositoryContext(cwd, signal);
-  if (!context.isRepository) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', 'The selected directory is not a Git repository.');
-  const requestedRevision = commitHash.trim();
+  const requestedRevision = requireSafeGitText(commitHash, 'Git revision');
   const stashRef = /^stash@\{\d+\}$/u.test(requestedRevision) ? requireStashRef(requestedRevision) : null;
-  const commit = await resolveCommit(context.topLevel, stashRef ?? requestedRevision, signal);
-  const reader = gitDiffReader(context.topLevel, fileHistoryRuntime(signal));
-  const [rawMetadata, numstat] = await Promise.all([
+  const { root, revision } = await readQueryLocation(cwd, options, stashRef ?? requestedRevision, signal);
+  const commit = revision ?? await resolveCommit(root, stashRef ?? requestedRevision, signal);
+  const reader = gitDiffReader(root, fileHistoryRuntime(signal));
+  const fileList = readGitDiffMetadata(reader, stashRef
+    ? ['stash', 'show', '--include-untracked', ...gitDisplayDiffMetadataOptions, '--numstat', '-z', commit]
+    : ['show', '--format=', ...gitDisplayDiffMetadataOptions, '--diff-merges=first-parent', '--numstat', '-z', commit])
+    .then(text => parseGitNumStat(text, true));
+  const [rawMetadata, files, diff] = await Promise.all([
     readGitDiffMetadata(reader, ['show', '-s', '--date=iso-strict', '--format=%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x00%B%x00', commit]),
-    readGitDiffMetadata(reader, stashRef
-      ? ['stash', 'show', '--include-untracked', ...gitDisplayDiffMetadataOptions, '--numstat', '-z', commit]
-      : ['show', '--format=', ...gitDisplayDiffMetadataOptions, '--diff-merges=first-parent', '--numstat', '-z', commit]),
+    fileList,
+    readGitDisplayDiff(reader, stashRef
+      ? ['stash', 'show', '--include-untracked', '--patch', ...gitDisplayDiffOptions, commit]
+      : ['show', '--format=', ...gitDisplayDiffOptions, '--diff-merges=first-parent', commit], fileList.then(items => items.map(file => file.path))),
   ]);
   // The trailing record separator is followed by show's output newline, not part of the message.
   const metadata = rawMetadata.replace(/\r?\n$/u, '');
   const fields = metadata.split('\0');
   if (fields.length !== 8) throw gitCoreError('ASTRAGIT_GIT_DIFF_READ_FAILED', '无法完整读取提交元数据，请重新读取。');
   const [hash = commit, shortHash = commit.slice(0, 8), subject = '', author = '', authoredAt = '', parents = '', fullMessage = ''] = fields;
-  const files = parseGitNumStat(numstat, true);
-  const diff = await readGitDisplayDiff(reader, stashRef
-    ? ['stash', 'show', '--include-untracked', '--patch', ...gitDisplayDiffOptions, commit]
-    : ['show', '--format=', ...gitDisplayDiffOptions, '--diff-merges=first-parent', commit], files.map(file => file.path));
   signal?.throwIfAborted();
   if (!stashRef && parents.split(' ').filter(Boolean).length > 1) diff.comparisonParent = parents.split(' ')[0];
   return {
@@ -2308,26 +2363,28 @@ export async function getProjectGitCommitDetail(cwd: string, commitHash: string,
 }
 
 /** 读取所选分支与当前分支或工作区的差异；只解析受 Git 校验的 ref。 */
-export async function getProjectGitComparisonDiff(cwd: string, branchName: string, mode: 'current' | 'working-tree'): Promise<GitDiffSummary> {
-  const context = await getGitRepositoryContext(cwd);
-  if (!context.isRepository) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', 'The selected directory is not a Git repository.');
-  const revision = await resolveCommit(context.topLevel, branchName);
-  const reader = gitDiffReader(context.topLevel, fileHistoryRuntime());
-  const scope = mode === 'working-tree' ? [revision] : [revision, await resolveCommit(context.topLevel, 'HEAD')];
-  const names = await readGitDiffMetadata(reader, ['diff', ...gitDisplayDiffMetadataOptions, '--name-only', '-z', ...scope, '--', '.']);
-  return readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, ...scope, '--', '.'], splitNullRecords(names));
+export async function getProjectGitComparisonDiff(cwd: string, branchName: string, mode: 'current' | 'working-tree', options: { requireRoot?: boolean } = {}): Promise<GitDiffSummary> {
+  const ref = requireSafeGitText(branchName, 'Git revision');
+  const { root, revision } = await readQueryLocation(cwd, options, ref);
+  const reader = gitDiffReader(root, fileHistoryRuntime());
+  const commit = revision ?? await resolveCommit(root, ref);
+  const scope = mode === 'working-tree' ? [commit] : [commit, await resolveCommit(root, 'HEAD')];
+  const names = readGitDiffMetadata(reader, ['diff', ...gitDisplayDiffMetadataOptions, '--name-only', '-z', ...scope, '--', '.']).then(splitNullRecords);
+  return readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, ...scope, '--', '.'], names);
 }
 
 /** Compare two selected commits directly, never via HEAD or their merge base. */
 export async function getProjectGitRevisionsDiff(cwd: string, revisions: [string, string], signal?: AbortSignal): Promise<GitRevisionComparison> {
   if (!Array.isArray(revisions) || revisions.length !== 2 || revisions.some(ref => typeof ref !== 'string' || !ref || ref.length > 4096 || ref.includes('\0'))) throw gitCoreError('ASTRAGIT_GIT_COMPARISON_INVALID', '请选择两个有效提交进行比较。');
   const reader = gitDiffReader(cwd, fileHistoryRuntime(signal));
-  await reader.initialize();
-  const fixed = await Promise.all(revisions.map(ref => reader.revision(ref))) as [string, string];
+  const fixed = await Promise.all([reader.initializeWithRevision(revisions[0]), reader.revision(revisions[1])]);
   if (fixed.some(ref => !ref)) throw gitCoreError('ASTRAGIT_GIT_COMPARISON_INVALID', '所选版本还没有提交，无法进行两提交比较。');
-  const numstat = await readGitDiffMetadata(reader, ['diff', ...gitDisplayDiffMetadataOptions, '--numstat', '-z', ...fixed, '--', '.']);
-  const files = parseGitNumStat(numstat, true);
-  const diff = await readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, ...fixed, '--', '.'], files.map(file => file.path));
+  const fileList = readGitDiffMetadata(reader, ['diff', ...gitDisplayDiffMetadataOptions, '--numstat', '-z', ...fixed, '--', '.'])
+    .then(text => parseGitNumStat(text, true));
+  const [files, diff] = await Promise.all([
+    fileList,
+    readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, ...fixed, '--', '.'], fileList.then(items => items.map(file => file.path))),
+  ]);
   return { revisions: fixed, files, diff };
 }
 
@@ -2351,10 +2408,10 @@ function parseProjectGitBranchTracking(stdout: string, remotes: string[]): {
   remoteDefaultBranches: string[];
 } {
   const rows = splitLines(stdout).map((line) => {
-    const [branch = '', upstream = '', track = '', head = '', upstreamRef = '', ref = '', symbolic = '', remote = '', remoteRef = ''] = line.split('\t');
+    const [ref = '', symbolic = '', upstream = '', track = '', head = '', upstreamRef = '', remote = '', remoteRef = ''] = line.split('\t');
     const ahead = Number.parseInt(track.match(/\bahead (\d+)\b/u)?.[1] ?? '0', 10) || 0;
     const behind = Number.parseInt(track.match(/\bbehind (\d+)\b/u)?.[1] ?? '0', 10) || 0;
-    return { branch, upstream, ahead, behind, head, upstreamRef, ref, symbolic, remote, remoteRef };
+    return { upstream, ahead, behind, head, upstreamRef, ref, symbolic, remote, remoteRef };
   });
   const local = rows.filter(row => row.ref.startsWith('refs/heads/'));
   return {
@@ -2389,18 +2446,21 @@ async function readProjectGitRecentRefs(cwd: string, reflog: string, context: Gi
     })
     .filter((ref, index, values) => ref !== context.branch && values.indexOf(ref) === index)
     .slice(0, 12);
-  const resolved = await Promise.all(
-    candidates.map(async (ref): Promise<ProjectGitRecentRef | null> => {
-      const kind: ProjectGitRecentRef['kind'] = local.has(ref) ? 'local' : remote.has(ref) ? 'remote' : tagSet.has(ref) ? 'tag' : 'revision';
-      try {
-        await resolveCommit(cwd, ref);
-        return { ref, kind };
-      } catch {
-        return null;
-      }
-    }),
-  );
-  return resolved.filter((item): item is ProjectGitRecentRef => item !== null);
+  if (!candidates.length) return [];
+  // Reflog subjects contain deleted branches and abbreviated revisions as well as
+  // live refs. Verify all candidates as commits in one Git process, in input order.
+  const input = candidates.map(ref => `${ref}^{commit}\n`).join('');
+  const types = await runGit(cwd, ['cat-file', '--batch-check=%(objecttype)'], input)
+    .then(result => splitLines(result.stdout), () => []);
+  // A failed batch must not hide every other valid checkout.
+  const valid = types.length === candidates.length
+    ? types.map(type => type === 'commit')
+    : await Promise.all(candidates.map(ref => resolveCommit(cwd, ref).then(() => true, () => false)));
+  return candidates.flatMap((ref, index): ProjectGitRecentRef[] => {
+    if (!valid[index]) return [];
+    const kind = local.has(ref) ? 'local' : remote.has(ref) ? 'remote' : tagSet.has(ref) ? 'tag' : 'revision';
+    return [{ ref, kind }];
+  });
 }
 
 function requireKnownRemote(context: GitRepositoryContext, requested?: string): string {
@@ -2560,7 +2620,7 @@ async function readGitStdout(cwd: string, args: string[], env?: NodeJS.ProcessEn
 
 async function readGitRawStdout(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
   try {
-    return (await execFileAsync('git', args, { cwd, env, timeout: 30_000, maxBuffer: 20 * 1024 * 1024 })).stdout;
+    return (await execFileAsync(gitReadExecutable(args, env), args, { cwd, env, timeout: 30_000, maxBuffer: 20 * 1024 * 1024 })).stdout;
   } catch {
     return '';
   }

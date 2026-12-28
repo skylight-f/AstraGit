@@ -1,3 +1,5 @@
+import type { LocalApiHostReply } from '../../desktop/src/renderer/api/localApiTransport.js';
+
 /** 沙箱只有专属端口，不接收令牌或服务地址。 */
 export function connect(port: MessagePort) {
   let sequence = 0;
@@ -7,47 +9,55 @@ export function connect(port: MessagePort) {
     for (const finish of pending.values()) finish({ error: 'closed' });
     port.close();
   }, { once: true });
-  function request<T>(method: string, value?: unknown, signal?: AbortSignal | null, stream?: ReadableStreamDefaultController<Uint8Array>, start?: () => void): Promise<T> {
+  function request<T>(method: string, value?: unknown, signal?: AbortSignal | null, onChunk?: (chunk: Uint8Array, abort: () => void) => void): Promise<T> {
     const id = ++sequence;
     return new Promise((resolve, reject) => {
       signal?.throwIfAborted();
       const abort = () => {
+        if (!pending.delete(id)) return;
+        signal?.removeEventListener('abort', abort);
+        reject(signal?.reason ?? new DOMException('Stream cancelled', 'AbortError'));
         port.postMessage({ type: 'abort', id });
-        pending.delete(id);
-        stream?.error(signal?.reason);
-        reject(signal?.reason);
       };
       signal?.addEventListener('abort', abort, { once: true });
       pending.set(id, ({ result, error, chunk }) => {
-        if (chunk) { start?.(); stream?.enqueue(chunk); return; }
+        if (chunk) { onChunk?.(chunk, abort); return; }
         pending.delete(id);
         signal?.removeEventListener('abort', abort);
-        if (error) { stream?.error(new Error(error)); reject(new Error(error)); }
-        else { stream?.close(); resolve(result as T); }
+        if (error) reject(new Error(error));
+        else resolve(result as T);
       });
-      port.postMessage({ id, method, value });
+      try { port.postMessage({ id, method, value }); }
+      catch (error) {
+        pending.delete(id);
+        signal?.removeEventListener('abort', abort);
+        reject(error);
+      }
     });
   }
-  async function requestViaHost(path: string, init: RequestInit) {
-    const headers = new Headers(init.headers);
+  function requestViaHost(path: string, init: RequestInit) {
+    const headers = init.headers instanceof Headers ? init.headers : new Headers(init.headers);
     const value = { path, verb: init.method ?? 'GET', body: init.body, key: headers.get('idempotency-key') };
-    let controller!: ReadableStreamDefaultController<Uint8Array>;
-    const body = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
-    return new Promise<Response>((resolve, reject) => {
-      let started = false;
-      const start = () => {
-        if (!started) { started = true; resolve(new Response(body)); }
-      };
-      void request<{ status: number; data?: Uint8Array; retryAfter?: string }>('git', value, init.signal, controller, start)
-        .then(reply => {
-          if (!started) resolve(new Response(reply.data?.length ? new Uint8Array(reply.data) : null, {
-            status: reply.status,
-            headers: {
-              ...(reply.retryAfter ? { 'retry-after': reply.retryAfter } : {}),
-              ...(!reply.data?.length ? { 'content-length': '0' } : {}),
-            },
-          }));
-        }).catch(reject);
+    return new Promise<Response | LocalApiHostReply>((resolve, reject) => {
+      let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+      let cancelled = false;
+      void request<LocalApiHostReply>('git', value, init.signal, (chunk, abort) => {
+        if (cancelled) return;
+        if (!stream) {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) { stream = controller; },
+            cancel() { cancelled = true; abort(); },
+          });
+          resolve(new Response(body));
+        }
+        stream!.enqueue(chunk);
+      }).then(reply => {
+        if (!stream) resolve(reply);
+        else if (!cancelled) stream.close();
+      }, error => {
+        if (!stream) reject(error);
+        else if (!cancelled) stream.error(error);
+      });
     });
   }
   return { request, requestViaHost };
@@ -61,11 +71,13 @@ export function installPreferences(port: MessagePort, preferences: Record<string
     key: index => Array.from(values.keys())[index] ?? null,
     getItem: key => values.get(key) ?? null,
     setItem(key, value) {
-      values.set(key, String(value));
-      port.postMessage({ type: 'preference', key, value: String(value) });
+      const next = String(value);
+      if (values.get(key) === next) return;
+      values.set(key, next);
+      port.postMessage({ type: 'preference', key, value: next });
     },
     removeItem(key) {
-      values.delete(key);
+      if (!values.delete(key)) return;
       port.postMessage({ type: 'preference', key, value: null });
     },
     clear() { for (const key of values.keys()) storage.removeItem(key); },

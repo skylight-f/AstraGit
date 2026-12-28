@@ -26,6 +26,18 @@ import { GitConflictEditor } from '../conflicts/GitConflictEditor.js';
 import type { ChangeStage, GitContextEvent, GitContextTarget, GitDiffOptions } from '../workbench/gitWorkbenchTypes.js';
 import './localChangesCommit.css';
 
+function indexChanges(snapshot?: ProjectGitRepositorySnapshot) {
+  const files = snapshot?.fileStatuses ?? [];
+  const statuses = new Map<string, typeof files[number]>();
+  for (const file of files) if (!statuses.has(file.path)) statuses.set(file.path, file);
+  return {
+    statuses,
+    conflicts: new Set(snapshot?.conflictFiles),
+    submodules: new Set(snapshot?.submodules?.map(item => item.path)),
+    stagePaths: gitFileStagePaths(files, snapshot?.conflictFiles ?? []),
+  };
+}
+
 export function LocalChangesSurface(props: {
   client: Pick<DashboardClient, 'loadProjectGitLineDiff' | 'readProjectGitConflict' | 'saveProjectGitConflict'>;
   query: string;
@@ -92,13 +104,14 @@ export function LocalChangesSurface(props: {
   const pushAfterCommit = pushKey !== null && pushSelection === pushKey;
   useEffect(() => { setPushSelection(null); }, [repository?.id, repository?.snapshot.branch]);
   useEffect(() => { setCommitOptions({}); }, [repository?.id, repository?.snapshot.branch, commitActive]);
-  const conflicts = new Set(repository?.snapshot.conflictFiles ?? []);
+  const changes = useMemo(() => indexChanges(repository?.snapshot), [repository?.snapshot]);
+  const { conflicts, stagePaths } = changes;
   const selectedConflict = Boolean(repository && conflicts.has(props.selectedFilePath));
   const draft = repository && props.commitMessages.drafts[repository.id];
   const message = props.generationPreview && props.generationPreview.id === repository?.id ? props.generationPreview.text : draft?.message ?? '';
   const scope = repository && repositoryDraftScope(repository.snapshot);
   const staleDraft = draft?.scope && scope !== draft.scope;
-  const stagedCount = repository?.snapshot.fileStatuses.filter((file) => !conflicts.has(file.path) && file.indexStatus !== ' ' && file.indexStatus !== '?').length ?? 0;
+  const stagedCount = stagePaths.staged.length;
   const merging = repository?.snapshot.integrationState === 'merge';
   const hasCommitContents = stagedCount > 0 || merging;
   const commitLabel = merging ? (props.zh ? '提交合并' : 'Commit merge') : (props.zh ? '提交已暂存变更' : 'Commit staged changes');
@@ -123,18 +136,20 @@ export function LocalChangesSurface(props: {
     }
   }
   const subtree = props.subtree;
-  const matchesSubtree = (path: string) => !subtree || subtree.repositoryId !== props.selectedRepository?.id || path === subtree.path || path.startsWith(`${subtree.path}/`);
-  const matchesFileFilter = (path: string) => matchesSubtree(path) && path.toLocaleLowerCase().includes(props.query.trim().toLocaleLowerCase());
-  const stagePaths = gitFileStagePaths(repository?.snapshot.fileStatuses ?? [], repository?.snapshot.conflictFiles ?? []);
-  const visibleStageFiles = {
-    staged: stagePaths.staged.filter(matchesFileFilter),
-    unstaged: stagePaths.unstaged.filter(matchesFileFilter),
-  };
-  const visibleChangeCount = new Set([...visibleStageFiles.staged, ...visibleStageFiles.unstaged]).size;
+  const subtreePath = subtree && subtree.repositoryId === repository?.id ? subtree.path : undefined;
+  const matchesSubtree = (path: string) => subtreePath === undefined || path === subtreePath || path.startsWith(`${subtreePath}/`);
+  const query = props.query.trim().toLocaleLowerCase();
+  const visibleStageFiles = useMemo(() => {
+    if (!query && subtreePath === undefined) return stagePaths;
+    const matches = (path: string) => matchesSubtree(path) && (!query || path.toLocaleLowerCase().includes(query));
+    return { staged: stagePaths.staged.filter(matches), unstaged: stagePaths.unstaged.filter(matches) };
+  }, [stagePaths, subtreePath, query]);
+  const visibleChangeCount = useMemo(() => new Set([...visibleStageFiles.staged, ...visibleStageFiles.unstaged]).size, [visibleStageFiles]);
   const emptyVisibleChanges = Boolean(repository && visibleChangeCount === 0);
   const workspaceClean = Boolean(emptyVisibleChanges && repository?.snapshot.fileStatuses.length === 0 && conflicts.size === 0);
-  const selectedRows = fileSelection?.repositoryId === repository?.id ? pruneGitFileSelection(fileSelection?.selectedPaths ?? [], fileSelection ? visibleStageFiles[fileSelection.stage] : []) : [];
-  const visibleFilesKey = JSON.stringify(visibleStageFiles);
+  const selectedRows = useMemo(() => fileSelection && fileSelection.repositoryId === repository?.id
+    ? new Set(pruneGitFileSelection(fileSelection.selectedPaths, visibleStageFiles[fileSelection.stage])) : new Set<string>(),
+  [fileSelection, repository?.id, visibleStageFiles]);
   useEffect(() => {
     // Filtering, refreshing or changing repositories must not leave hidden write targets selected.
     setFileSelection((current) => {
@@ -144,7 +159,7 @@ export function LocalChangesSurface(props: {
       const anchor = current.anchor && paths.includes(current.anchor) ? current.anchor : null;
       return selectedPaths.join('\0') === current.selectedPaths.join('\0') && anchor === current.anchor ? current : { ...current, selectedPaths, anchor };
     });
-  }, [repository?.id, visibleFilesKey]);
+  }, [repository?.id, visibleStageFiles]);
   function selectFileRows(event: ReactMouseEvent, path: string, stage: ChangeStage, orderedPaths: string[]): void {
     if (!repository) return;
     const current = fileSelection?.repositoryId === repository.id && fileSelection.stage === stage ? fileSelection : null;
@@ -197,7 +212,7 @@ export function LocalChangesSurface(props: {
           ) : null}
         </header>
         <p className="project-git-file-selection-status" role="status" aria-live="polite">
-          {selectedRows.length ? (props.zh ? `已选择 ${selectedRows.length} 个文件 · 右键批量操作` : `${selectedRows.length} files selected · Right-click for actions`) : props.zh ? 'Shift 连选 · Ctrl / ⌘ 多选' : 'Shift for range · Ctrl / ⌘ to select multiple'}
+          {selectedRows.size ? (props.zh ? `已选择 ${selectedRows.size} 个文件 · 右键批量操作` : `${selectedRows.size} files selected · Right-click for actions`) : props.zh ? 'Shift 连选 · Ctrl / ⌘ 多选' : 'Shift for range · Ctrl / ⌘ to select multiple'}
         </p>
         {emptyVisibleChanges ? (
           <div className="project-git-clean-state" role="status">
@@ -246,7 +261,8 @@ export function LocalChangesSurface(props: {
                           repository={repository}
                           busy={props.busy}
                           zh={props.zh}
-                          selectedPaths={fileSelection?.stage === stage ? selectedRows : []}
+                          changes={changes}
+                          selectedPaths={fileSelection?.stage === stage ? selectedRows : undefined}
                           onSelectRows={selectFileRows}
                           onVisiblePathsChange={pruneVisibleFileRows}
                           onOpenDiff={props.onOpenDiff}
@@ -432,7 +448,8 @@ function ChangeDirectoryTree(props: {
   repository: ProjectGitRepositoryWorkbenchItem;
   busy: BusyState;
   zh: boolean;
-  selectedPaths: string[];
+  changes: ReturnType<typeof indexChanges>;
+  selectedPaths?: ReadonlySet<string>;
   onSelectRows: (event: ReactMouseEvent, path: string, stage: ChangeStage, orderedPaths: string[]) => void;
   onVisiblePathsChange: (stage: ChangeStage, orderedPaths: string[]) => void;
   onOpenDiff: (repository: ProjectGitRepositoryWorkbenchItem, filePath: string, options?: { stage?: 'combined' | ChangeStage }) => void;
@@ -446,7 +463,7 @@ function ChangeDirectoryTree(props: {
   }
   const nodes = useMemo(
     () => (props.view === 'flat' ? [...props.files].sort((a, b) => a.localeCompare(b)).map((path): ChangeTreeNode => ({ name: path, path, file: true, children: new Map() })) : [...buildChangeTree(props.files).children.values()]),
-    [props.files.join('\0'), props.view],
+    [props.files, props.view],
   );
   if (props.files.length === 0) return null;
   return (
@@ -473,12 +490,12 @@ function ChangeTreeEntry(props: Parameters<typeof ChangeDirectoryTree>[0] & { no
       </details>
     );
   }
-  const selected = props.selectedPaths.includes(props.node.path);
+  const selected = props.selectedPaths?.has(props.node.path) ?? false;
   const checked = props.stage === 'staged';
-  const status = props.repository.snapshot.fileStatuses.find((file) => file.path === props.node.path);
-  const conflicted = props.repository.snapshot.conflictFiles.includes(props.node.path);
+  const status = props.changes.statuses.get(props.node.path);
+  const conflicted = props.changes.conflicts.has(props.node.path);
   const category = conflicted ? 'conflict' : gitFileStatusCategory(status, props.stage);
-  const submodule = props.repository.snapshot.submodules?.some((item) => item.path === props.node.path) ?? false;
+  const submodule = props.changes.submodules.has(props.node.path);
   const menuOpen = Boolean(props.activeFileMenu?.kind === 'file' && props.activeFileMenu.repositoryId === props.repository.id && props.activeFileMenu.ref === props.node.path && props.activeFileMenu.stage === props.stage);
   const menuLabel = props.zh ? `${props.node.path} · ${checked ? '已暂存' : '未暂存'}文件操作` : `${props.node.path} · ${checked ? 'Staged' : 'Unstaged'} file actions`;
   const statusLabel = gitFileStatusLabel(category, props.zh);
