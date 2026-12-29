@@ -1,0 +1,57 @@
+/* 布局决定轨道尺寸。透明热区只沿拖动方向扩展，细线始终位于轨道中线。 */
+.pane-divider {
+  touch-action: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+.pane-divider::before,
+.pane-divider::after {
+  content: '';
+  position: absolute;
+}
+.pane-divider::after {
+  pointer-events: none;
+  background-color: var(--base-pane-divider-rest, transparent);
+  transition: background-color var(--base-motion-duration-state) ease-out;
+}
+.pane-divider[aria-orientation='vertical']::before {
+  inset-block: 0;
+  inset-inline: calc(-1 * var(--base-pane-hit-overhang, 0px));
+}
+.pane-divider[aria-orientation='vertical']::after {
+  inset-block: var(--base-pane-line-inset, 0px);
+  inset-inline-start: calc(50% - var(--base-divider-width) / 2);
+  inline-size: var(--base-divider-width);
+}
+.pane-divider[aria-orientation='horizontal']::before {
+  inset-inline: 0;
+  inset-block: calc(-1 * var(--base-pane-hit-overhang, 0px));
+}
+.pane-divider[aria-orientation='horizontal']::after {
+  inset-inline: 0;
+  inset-block-start: calc(50% - var(--base-divider-width) / 2);
+  block-size: var(--base-divider-width);
+}
+.pane-divider:focus-visible {
+  outline: none;
+}
+.pane-divider[aria-disabled='true'] {
+  cursor: default;
+}
+.pane-divider[aria-disabled='true']::before {
+  pointer-events: none;
+}
+.pane-divider:not([aria-disabled='true']):is(:hover, :active, :focus-visible, [data-dragging='true'])::after {
+  background-color: var(--base-product-accent, var(--base-brand-primary));
+}
+@media (forced-colors: active) {
+  .pane-divider:not([aria-disabled='true']):is(:hover, :active, :focus-visible, [data-dragging='true'])::after {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-divider::after {
+    transition: none;
+  }
+}

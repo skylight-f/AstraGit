@@ -1961,9 +1961,9 @@ body:has(.macos-ai-app.zeus-shell) {
   grid-template-columns: var(--base-git-files, 300px) var(--base-divider-width) minmax(0, 1fr);
 }
 .macos-ai-app.zeus-shell .git-separator-files {
+  --base-pane-divider-rest: var(--base-workspace-divider);
   grid-area: resize;
-  width: var(--base-divider-width);
-  background: var(--base-workspace-divider);
+  background: transparent;
 }
 .macos-ai-app.zeus-shell .project-git-browser-content > .project-git-log-layout {
   grid-template-rows: minmax(100px, var(--base-git-history, 45%)) 8px minmax(0, 1fr);

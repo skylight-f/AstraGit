@@ -506,7 +506,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
     return executeConfirmed(repository, action, label);
   }
 
-  async function executeConfirmed(repository: ProjectGitRepositoryWorkbenchItem, action: ProjectGitAction, label: string, onFailure?: (reason: unknown) => void, commitPush?: { target: CommitPushTarget; onCommitted: () => void }): Promise<ExecutionOutcome> {
+  async function executeConfirmed(repository: ProjectGitRepositoryWorkbenchItem, action: ProjectGitAction, label: string, onFailure?: (reason: unknown) => void, commitPush?: { target: CommitPushTarget; onCommitted: () => void }, onResult?: (response: ProjectGitActionResponse) => void): Promise<ExecutionOutcome> {
     if (actionBusyRef.current || sourceLocked) return null;
     actionBusyRef.current = true;
     requestVersionRef.current += 1;
@@ -548,6 +548,10 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
           onPushing: next => { failureAction = next; setBusy(gitOperationBusyState(repository.id, next, zh)); },
         })
         : await props.client.executeProjectGitAction(projectId, repository.id, preparedAction);
+      // A set may finish the current repository while the user leaves the
+      // project. Preserve its result without publishing it to the new project.
+      onResult?.(response);
+      if (currentProjectId.current !== projectId) return response.result.outcome;
       // A read started while Git was writing can still contain the previous index.
       ++requestVersionRef.current;
       projectGitWorkbenchCacheEntry(props.client, projectId).request = null;
@@ -572,7 +576,7 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
       if (action.type === 'fetch' || action.type === 'pull') setHistoryReload(value => value + 1);
       notifyProjectGitChanged(props.project.id);
       if (sourceVisible) sourceCommands.current?.refresh();
-      if (response.result.outcome === 'completed' && (action.type === 'checkout' || action.type === 'checkout_revision' || action.type === 'create_branch') && response.result.savedStash) setCheckoutNotice({ repositoryId: repository.id, branch: response.snapshot.branch, savedStash: response.result.savedStash });
+      if (response.result.outcome === 'completed' && (action.type === 'checkout' || action.type === 'checkout_revision' || action.type === 'create_branch') && !action.expectedSwitchFingerprint && response.result.savedStash) setCheckoutNotice({ repositoryId: repository.id, branch: response.snapshot.branch, savedStash: response.result.savedStash });
       if (response.result.outcome === 'conflict' && action.type !== 'stage') {
         setConflictAction({ repositoryId: repository.id, action, result: response.result });
         setSelectedRepositoryId(repository.id);
@@ -582,8 +586,9 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
       }
       return response.result.outcome;
     } catch (reason) {
-      if (stagingController?.signal.aborted || currentProjectId.current !== projectId) return null;
+      if (stagingController?.signal.aborted) return null;
       onFailure?.(reason);
+      if (currentProjectId.current !== projectId) return null;
       const explanation = describeUserFacingError(reason, zh ? 'zh-CN' : 'en');
       const code = gitFailureCode(reason);
       const context = gitFailureContext(reason, zh);
@@ -1097,8 +1102,9 @@ export function useProjectGitWorkbench(props: ProjectGitWorkbenchProps, onSshSig
 
   async function executeWithResult(repository: ProjectGitRepositoryWorkbenchItem, action: ProjectGitAction, label: string) {
     let error: unknown;
-    const outcome = await executeConfirmed(repository, action, label, reason => { error = reason; });
-    return { outcome, error };
+    let response: ProjectGitActionResponse | undefined;
+    const outcome = await executeConfirmed(repository, action, label, reason => { error = reason; }, undefined, result => { response = result; });
+    return { outcome, error, response };
   }
 
   function commitAndPush(repository: ProjectGitRepositoryWorkbenchItem, message: string, target: CommitPushTarget, onCommitted: () => void, options: GitCommitOptions): Promise<ExecutionOutcome> {

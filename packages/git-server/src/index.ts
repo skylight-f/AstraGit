@@ -439,6 +439,12 @@ export async function startGitServer(options: StartGitServerOptions): Promise<Ru
     } catch (error) { const result = gitCommandHttpError(error); return result ? reply.code(result.statusCode).send(result.payload) : sendError(reply, error); }
   });
 
+  server.post('/api/projects/:projectId/git/workbench/repositories/:repositoryId/branch-switch-preview', async (request: FastifyRequest<{ Params: { projectId: string; repositoryId: string }; Body: unknown }>, reply) => {
+    const controller = new AbortController(); const disconnected = () => { if (!reply.raw.writableEnded) controller.abort(); }; reply.raw.on('close', disconnected);
+    try { return await workbench.previewBranchSwitch(request.params.projectId, request.params.repositoryId, request.body, controller.signal); }
+    catch (error) { return sendNativeQueryRouteError(reply, error); } finally { reply.raw.off('close', disconnected); }
+  });
+
   server.get('/api/projects/:projectId/git/workbench/repositories/:repositoryId/submodules', async (request: FastifyRequest<{ Params: { projectId: string; repositoryId: string } }>, reply) => {
     const controller = new AbortController(); const disconnected = () => { if (!reply.raw.writableEnded) controller.abort(); }; reply.raw.on('close', disconnected);
     try { return await workbench.loadSubmodules(request.params.projectId, request.params.repositoryId, controller.signal); }

@@ -85,18 +85,10 @@
   outline-offset: -2px;
 }
 .project-git-diff-side-head > .git-separator-diff-columns {
-  width: auto;
-  padding-block: var(--base-space-1);
-  background: var(--base-product-line) content-box;
-}
-.project-git-diff-side-head > .git-separator-diff-columns::before {
-  inset-inline: calc(-1 * var(--base-space-2));
-}
-.project-git-diff-side-head > .git-separator-diff-columns::after {
-  content: none;
-}
-.project-git-diff-side-head > .git-separator-diff-columns:is(:hover, :focus-visible, [data-dragging]) {
-  background-color: var(--base-product-accent);
+  --base-pane-divider-rest: var(--base-product-line);
+  --base-pane-line-inset: var(--base-space-1);
+  --base-pane-hit-overhang: var(--base-space-2);
+  background: transparent;
 }
 .project-git-diff-hunk-header {
   position: sticky;

@@ -86,7 +86,7 @@ export function GitHistoryTable({ zh, scrollRef, pinned, children }: {
               return <div className="git-history-column" key={column.label[1]}>
                 <span>{label}</span>
                 {next && <span
-                  className="git-history-column-divider" role="separator" tabIndex={0} aria-orientation="vertical"
+                  className="git-history-column-divider pane-divider" role="separator" tabIndex={0} aria-orientation="vertical"
                   aria-label={resizeLabel} aria-valuemin={column.min} aria-valuenow={Math.round(measured[index] ?? column.min)}
                   aria-valuemax={Math.round((measured[index] ?? column.min) + (measured[index + 1] ?? next.min) - next.min)}
                   aria-valuetext={`${Math.round(measured[index] ?? column.min)} px`}

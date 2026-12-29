@@ -10,6 +10,9 @@ import { startGitServer } from '../packages/git-server/dist/index.js';
 import { createFileSecretStore } from '../packages/git-server/dist/securityCore.js';
 import { createDashboardClientLike } from '../apps/desktop/src/renderer/api/clientBootstrap.ts';
 import { buildWorkspaceGitCommandRequest } from '../apps/desktop/src/renderer/features/git/api/workspaceGitCommandClient.ts';
+import { getProjectGitBranchSwitchPreview } from '../packages/git-core/dist/index.js';
+import { branchCreationChoices, currentRef, deleteBranchSet, filterBranchSets, matchBranchSets, parseBranchSetState, saveBranchSet, sharedLocalBranches, updatedTargets } from '../apps/desktop/src/renderer/features/git/branches/branchSets.ts';
+import { planBranchSwitch, recordOrigin, resumeBranchSwitch, reviewChangeHandling, reviseSwitch, runBranchSwitch, startSwitchAttempt, switchToSet } from '../apps/desktop/src/renderer/features/git/branches/branchSetPlan.ts';
 
 const exec = promisify(execFile);
 process.env.GIT_CONFIG_GLOBAL = '/dev/null'; process.env.GIT_CONFIG_NOSYSTEM = '1';
@@ -38,6 +41,300 @@ test('add stages only the gitlink and shared config, keeps unrelated changes and
   assert.equal(module.branch, 'feature/module'); assert.equal(module.recordedSha, await git(f.source, 'rev-parse', 'HEAD')); assert.equal(module.headSha, module.recordedSha); assert.equal(module.initialized, true);
   assert.equal(await git(f.cwd, 'diff', '--cached', '--name-only'), '.gitmodules\napps/child'); assert.equal(await readFile(join(f.cwd, 'file.txt'), 'utf8'), 'unrelated parent draft\n');
   assert.equal((await git(f.cwd, 'config', '--local', '--list')).includes('protocol.file.allow'), false); assert.ok(before.includes('user.name'));
+});
+
+function branchSetRepositories(parent, child) {
+  return Promise.all([[parent, '.'], [child, 'apps/child']].map(async ([localPath, relativePath]) =>
+    ({ id: relativePath, relativePath, localPath, snapshot: await getProjectGitRepositorySnapshot(localPath) })));
+}
+
+test('branch sets follow the destination gitlink, leave other worktrees alone even under recursive checkout, and restore named heads', async t => {
+  const f = await fixture(t);
+  const child = await f.add();
+  const first = await git(child, 'rev-parse', 'HEAD');
+  await git(f.cwd, 'branch', 'release');
+  await git(child, '-c', 'user.name=Module Test', '-c', 'user.email=module@astragit.invalid', 'commit', '--allow-empty', '-m', 'next');
+  const second = await git(child, 'rev-parse', 'HEAD');
+  await git(f.cwd, 'add', 'apps/child');
+  await git(f.cwd, 'commit', '-m', 'advance child');
+  await git(f.cwd, 'config', 'submodule.recurse', 'true');
+  const repositories = () => branchSetRepositories(f.cwd, child);
+  const target = { id: 'release', name: 'Release', targets: [
+    { path: 'apps/child', ref: { kind: 'parent' } }, { path: '.', ref: { kind: 'branch', name: 'release' } },
+  ] };
+  const sets = { sets: [target], selectedId: target.id, stashes: [] };
+  const before = await repositories();
+  const comparison = matchBranchSets(sets, before);
+  assert.deepEqual(comparison.current.rows.map(row => row.status), ['parent-changed', 'different']);
+  assert.equal(filterBranchSets(comparison.matches, 'APPS/CHILD').length, 1);
+  assert.deepEqual(updatedTargets(target, before), [target.targets[0], { path: '.', ref: { kind: 'branch', name: 'main' } }]);
+  assert.equal(target.targets[1].ref.name, 'release');
+  const plan = async request => planBranchSwitch(request, await repositories(), (repo, action) => getProjectGitBranchSwitchPreview(repo.localPath, action), false);
+  const run = row => executeProjectGitAction(row.repository.localPath, { ...row.action, expectedSwitchFingerprint: row.preview.fingerprint, stashBeforeCheckout: true }, undefined, env);
+  const invalid = await plan({ targets: target.targets.slice(0, 1) });
+  assert.match(invalid[0].error, /parent/u);
+  const missing = await plan({ targets: [{ path: 'missing', ref: { kind: 'branch', name: 'release' } }] });
+  assert.match(missing[0].error, /Missing/u);
+  const [parent, module] = await plan(target);
+  assert.equal(parent.preview?.submoduleHeads['apps/child'], first, parent.error);
+  assert.equal(module.preview?.targetSha, first, module.error);
+  assert.equal(module.action.type, 'checkout_revision');
+  const previous = recordOrigin(recordOrigin({ targets: [] }, parent), module);
+  await run(parent);
+  assert.equal(await git(child, 'rev-parse', 'HEAD'), second);
+  assert.equal((await getProjectGitRepositorySnapshot(child)).branch, 'main');
+  assert.equal(matchBranchSets(sets, await repositories()).current.matched, 1);
+  await run(module);
+  assert.equal(matchBranchSets(sets, await repositories()).current.full, true);
+  assert.equal(await git(child, 'rev-parse', 'HEAD'), first);
+  const back = await plan(previous);
+  for (const row of back) await run(row);
+  assert.equal(await git(child, 'rev-parse', 'HEAD'), second);
+  assert.equal((await getProjectGitRepositorySnapshot(child)).detached, false);
+  assert.equal(await git(f.cwd, 'status', '--porcelain'), '');
+  await writeFile(join(child, 'file.txt'), 'local edits\n');
+  const [onlyParent] = await plan({ targets: target.targets.slice(1) });
+  assert.deepEqual(onlyParent.preview.changedFiles, []);
+  await run(onlyParent);
+  assert.equal(await readFile(join(child, 'file.txt'), 'utf8'), 'local edits\n');
+  assert.equal((await getProjectGitRepositorySnapshot(f.cwd)).stashes.length, 0);
+  await git(f.cwd, 'add', 'apps/child');
+  await assert.rejects(() => getProjectGitBranchSwitchPreview(f.cwd, { type: 'checkout', branchName: 'main' }),
+    error => error.code === 'ASTRAGIT_GIT_SWITCH_STAGED_MODULE');
+  await git(f.cwd, 'restore', '--staged', '--', 'apps/child');
+  await writeFile(join(f.cwd, 'file.txt'), 'parent edits\n');
+  const [dirtyParent] = await plan({ targets: previous.targets.filter(item => item.path === '.') });
+  assert.deepEqual(dirtyParent.preview.changedFiles, ['file.txt']);
+  const changedParent = await run(dirtyParent);
+  assert.ok(changedParent.savedStash);
+  assert.equal(await git(child, 'rev-parse', 'HEAD'), second);
+  assert.equal(await readFile(join(child, 'file.txt'), 'utf8'), 'local edits\n');
+  await git(f.cwd, 'rm', '--cached', '--', 'apps/child');
+  await assert.rejects(() => getProjectGitBranchSwitchPreview(f.cwd, { type: 'checkout', branchName: 'release' }),
+    error => error.code === 'ASTRAGIT_GIT_SWITCH_STAGED_MODULE');
+  assert.equal(await readFile(join(child, 'file.txt'), 'utf8'), 'local edits\n');
+});
+
+test('a refused second switch preserves the first return point, retries only pending work and associates the stash with the source set', async t => {
+  const f = await fixture(t);
+  const child = await f.add();
+  await git(f.cwd, 'branch', 'release');
+  await git(child, 'branch', 'hotfix');
+  const repositories = () => branchSetRepositories(f.cwd, child);
+  const target = (path, name) => ({ path, ref: { kind: 'branch', name } });
+  const source = { id: 'dev', name: 'Development', targets: [target('.', 'main'), target('apps/child', 'main')] };
+  const request = { setId: 'release', name: 'Release', targets: [target('.', 'release'), target('apps/child', 'hotfix')] };
+  const plan = async (selection = request) => planBranchSwitch(selection, await repositories(), (repo, action) => getProjectGitBranchSwitchPreview(repo.localPath, action), false);
+  let state = { sets: [source, { ...request, id: request.setId }], stashes: [], selectedId: source.id };
+  assert.deepEqual(sharedLocalBranches(await repositories()), ['main']);
+  const attempt = startSwitchAttempt(source);
+  const applied = [];
+  const options = {
+    zh: false, strategy: 'stash', report: () => {}, stopped: () => false, save: next => { state = next; return true; },
+    execute: async (repo, action) => {
+      applied.push(repo.relativePath);
+      const result = await executeProjectGitAction(repo.localPath, action, undefined, env);
+      return { outcome: result.outcome, response: { result, snapshot: await getProjectGitRepositorySnapshot(repo.localPath) } };
+    },
+  };
+  const run = (rows, strategy = 'stash') => runBranchSwitch(request, rows, state, attempt, { ...options, strategy });
+  const rows = await plan();
+  assert.equal(await run([...rows, { target: target('missing', 'main'), error: 'Missing' }]), false);
+  assert.equal(await run([rows[0], rows[0]]), false);
+  assert.equal(await run([rows[0], { ...rows[1], target: source.targets[1] }]), false);
+  assert.deepEqual(applied, []);
+  await writeFile(join(child, 'file.txt'), 'draft after review\n');
+  assert.equal(await run(rows), false);
+  assert.deepEqual(state.previous.targets, source.targets.slice(0, 1));
+  assert.equal(state.stashes.length, 0);
+  assert.equal(state.selectedId, source.id);
+  const paused = parseBranchSetState(JSON.stringify(state));
+  assert.deepEqual(paused.incomplete.completed, ['.']);
+  assert.equal(switchToSet(paused, paused.sets[1]).resume, paused.incomplete);
+  assert.equal(startSwitchAttempt(undefined, paused).source.id, source.id);
+  const renamed = saveBranchSet(paused, { ...paused.sets[1], name: 'Release v2', targets: [...request.targets].reverse() }, await repositories());
+  assert.equal(renamed.incomplete.setId, request.setId);
+  assert.equal(switchToSet(renamed, renamed.sets[0]).resume.name, 'Release v2');
+  const edited = saveBranchSet(paused, { ...paused.sets[1], targets: source.targets }, await repositories());
+  assert.equal(edited.incomplete.setId, undefined);
+  assert.deepEqual(resumeBranchSwitch(edited).targets, request.targets);
+  assert.equal(deleteBranchSet(paused, request.setId).incomplete.setId, undefined);
+  assert.throws(() => parseBranchSetState(JSON.stringify({ ...paused, incomplete: { ...paused.incomplete, completed: ['apps/child'] } })));
+  const retry = await plan();
+  assert.equal(await run(retry, 'stop'), false);
+  assert.deepEqual(applied, ['.', 'apps/child']);
+  const checkpoints = [];
+  assert.equal(await runBranchSwitch(request, retry, state, attempt, { ...options, save: next => {
+    checkpoints.push(parseBranchSetState(JSON.stringify(next)));
+    return options.save(next);
+  } }), true);
+  const uncertain = checkpoints[0];
+  assert.equal(resumeBranchSwitch(uncertain).resume.pendingStashPath, 'apps/child');
+  assert.deepEqual(uncertain.stashes, []);
+  assert.throws(() => parseBranchSetState(JSON.stringify({ ...uncertain, incomplete: { ...uncertain.incomplete, pendingStashPath: 'unrelated' } })));
+  assert.equal(checkpoints[1].incomplete.pendingStashPath, undefined);
+  assert.equal(checkpoints[1].stashes[0].hash, await git(child, 'rev-parse', 'refs/stash'));
+  assert.deepEqual(applied, ['.', 'apps/child', 'apps/child']);
+  assert.equal(state.selectedId, request.setId);
+  assert.equal(state.incomplete, undefined);
+  assert.deepEqual(state.previous.targets, source.targets);
+  assert.equal(state.stashes[0].setId, source.id);
+  assert.equal(state.stashes[0].hash, await git(child, 'rev-parse', 'refs/stash'));
+  assert.equal(await git(child, 'show', 'refs/stash:file.txt'), 'draft after review');
+  // A stop between repositories leaves the rest alone and keeps a return point
+  // for exactly the repository that moved, even for an unnamed switch.
+  const back = { targets: state.previous.targets, name: 'Return' };
+  const returning = await plan(back);
+  let stopped = false;
+  assert.equal(await runBranchSwitch(back, returning, state, startSwitchAttempt(), {
+    ...options, stopped: () => stopped, report: (_, status) => { if (status === 'done') stopped = true; },
+  }), false);
+  assert.equal(stopped, true);
+  assert.equal(await git(f.cwd, 'branch', '--show-current'), 'main');
+  assert.equal(await git(child, 'branch', '--show-current'), 'hotfix');
+  assert.deepEqual(state.previous.targets, [target('.', 'release')]);
+  assert.equal(state.stashes[0].hash, await git(child, 'rev-parse', 'refs/stash'));
+});
+
+test('branch sets resume mixed creation after reopening without recreating a confirmed branch or assuming an uncertain outcome', async t => {
+  const f = await fixture(t);
+  const child = await f.add();
+  const name = 'feature/combined';
+  await git(child, 'branch', name);
+  const existing = await git(child, 'rev-parse', name);
+  const repositories = () => branchSetRepositories(f.cwd, child);
+  const initial = await repositories();
+  const refs = new Map(initial.map(repo => [repo.relativePath, currentRef(repo)]));
+  assert.equal(branchCreationChoices(initial, name, refs, new Set()).requiresChoice, true);
+  assert.equal(branchCreationChoices(initial, 'another', refs, new Set(['apps/child'])).requiresChoice, true);
+  const choices = branchCreationChoices(initial, name, refs, new Set(['apps/child']));
+  assert.equal(choices.requiresChoice, false);
+  assert.deepEqual([...choices.bases.keys()], ['.']);
+  const targets = initial.map(repo => ({ path: repo.relativePath, ref: { kind: 'branch', name } }));
+  const set = { id: 'new', name: 'Combined', targets };
+  const request = { name: set.name, setId: set.id, targets, save: set, create: { bases: choices.bases } };
+  const plan = async selection => planBranchSwitch(selection, await repositories(), (repo, action) => getProjectGitBranchSwitchPreview(repo.localPath, action), false);
+  let state = parseBranchSetState(null);
+  let provisional;
+  const executed = [];
+  const options = {
+    zh: false, strategy: 'stash', report: () => {}, stopped: () => false,
+    save: next => { state = parseBranchSetState(JSON.stringify(next)); provisional ??= state; return true; },
+    execute: async (repo, action) => {
+      assert.ok(state.previous.targets.some(item => item.path === repo.relativePath));
+      executed.push([repo.relativePath, action.type]);
+      const result = await executeProjectGitAction(repo.localPath, action, undefined, env);
+      return { outcome: result.outcome, response: { result, snapshot: await getProjectGitRepositorySnapshot(repo.localPath) } };
+    },
+  };
+  const rows = await plan(request);
+  assert.deepEqual(rows.map(row => row.action.type), ['create_branch', 'checkout']);
+  assert.equal(await runBranchSwitch(request, rows, state, startSwitchAttempt(), { ...options, save: () => false }), false);
+  assert.equal(executed.length, 0);
+  assert.equal(await runBranchSwitch(request, rows, state, startSwitchAttempt(), { ...options, stopped: () => executed.length > 0 }), false);
+  assert.equal(state.sets.length, 0);
+  assert.deepEqual(state.incomplete.completed, ['.']);
+  assert.doesNotMatch(JSON.stringify(state), /fingerprint|stashBeforeCheckout|strategy|localPath/i);
+  // A crash before a successful outcome was recorded cannot grant reuse.
+  const uncertain = await plan(resumeBranchSwitch(provisional));
+  assert.match(uncertain[0].error, /already exists/u);
+  assert.equal(uncertain[0].existing.targetSha, provisional.incomplete.pendingCreation.targetSha);
+  assert.equal(uncertain[0].preview, undefined);
+  assert.equal(await runBranchSwitch(resumeBranchSwitch(provisional), uncertain, provisional, startSwitchAttempt(undefined, provisional), options), false);
+  assert.equal(executed.length, 1);
+  const approved = reviseSwitch(resumeBranchSwitch(provisional), uncertain[0], { kind: 'reuse' }, new Set());
+  assert.equal((await plan(approved))[0].preview.unchanged, true);
+  assert.equal(provisional.incomplete.bases.length, 1);
+  assert.throws(() => parseBranchSetState(JSON.stringify({ ...provisional, incomplete: { ...provisional.incomplete,
+    pendingCreation: { path: 'apps/child', targetSha: existing } } })));
+  const resumed = resumeBranchSwitch(state);
+  const pending = await plan(resumed);
+  assert.equal(pending[0].preview.unchanged, true);
+  assert.equal(pending[0].action.type, 'checkout');
+  assert.equal(await runBranchSwitch(resumed, pending, state, startSwitchAttempt(undefined, state), options), true);
+  assert.deepEqual(executed, [['.', 'create_branch'], ['apps/child', 'checkout']]);
+  assert.deepEqual(state.sets, [set]);
+  assert.equal(state.selectedId, set.id);
+  assert.equal(resumeBranchSwitch(state), undefined);
+  assert.deepEqual(state.previous.targets, [...refs].map(([path, ref]) => ({ path, ref })));
+  assert.equal(await git(child, 'rev-parse', 'HEAD'), existing);
+  assert.equal(matchBranchSets(state, await repositories()).current.full, true);
+  await writeFile(join(f.cwd, 'file.txt'), 'save in parent\n');
+  await writeFile(join(child, 'file.txt'), 'carry in child\n');
+  const back = { name: 'Return', targets: state.previous.targets, back: true };
+  const backRows = await plan(back);
+  const overrides = new Map([['apps/child', 'carry']]);
+  const same = await plan(back);
+  assert.deepEqual(reviewChangeHandling(backRows, same, 'stash', overrides), { strategy: 'stash', overrides, reset: false });
+  assert.deepEqual(reviewChangeHandling(backRows, same.slice(1), 'stash', overrides), { strategy: 'carry', overrides: new Map(), reset: false });
+  await writeFile(join(child, 'file.txt'), 'new edit in child\n');
+  const changed = await plan(back);
+  assert.deepEqual(reviewChangeHandling(backRows, changed, 'carry', new Map()), {
+    strategy: 'stash', overrides: new Map([['.', 'carry']]), reset: true,
+  });
+  assert.equal(reviewChangeHandling(backRows, changed, 'stop', overrides).strategy, 'stop');
+  assert.equal(await runBranchSwitch(back, backRows, state, startSwitchAttempt(set), { ...options, overrides, strategy: 'stop' }), false);
+  assert.equal(executed.length, 2);
+  assert.equal(await runBranchSwitch(back, changed, state, startSwitchAttempt(set), { ...options, overrides }), true);
+  assert.equal(state.stashes.length, 1);
+  assert.equal(state.stashes[0].path, '.');
+  assert.equal(state.stashes[0].setId, set.id);
+  assert.equal(await git(f.cwd, 'show', 'refs/stash:file.txt'), 'save in parent');
+  assert.equal(await git(child, 'stash', 'list'), '');
+  assert.equal(await readFile(join(child, 'file.txt'), 'utf8'), 'new edit in child\n');
+});
+
+test('branch sets can adjust a remaining repository after a stop without changing the saved set or the original return point', async t => {
+  const f = await fixture(t);
+  const child = await f.add();
+  await git(f.cwd, 'branch', 'release');
+  await git(child, 'branch', 'release');
+  const repositories = () => branchSetRepositories(f.cwd, child);
+  const initial = await repositories();
+  const targets = initial.map(repo => ({ path: repo.relativePath, ref: { kind: 'branch', name: 'release' } }));
+  const set = { id: 'ship', name: 'Ship', targets };
+  let state = { sets: [set], stashes: [] };
+  const request = switchToSet(state, set);
+  const plan = async selection => planBranchSwitch(selection, await repositories(), (repo, action) => getProjectGitBranchSwitchPreview(repo.localPath, action), true);
+  const executed = [];
+  const options = {
+    zh: true, strategy: 'stash', report: () => {}, stopped: () => false,
+    save: next => { state = parseBranchSetState(JSON.stringify(next)); return true; },
+    execute: async (repo, action) => {
+      executed.push([repo.relativePath, action.type]);
+      const result = await executeProjectGitAction(repo.localPath, action, undefined, env);
+      return { outcome: result.outcome, response: { result, snapshot: await getProjectGitRepositorySnapshot(repo.localPath) } };
+    },
+  };
+  assert.equal(await runBranchSwitch(request, await plan(request), state, startSwitchAttempt(), { ...options, stopped: () => executed.length === 1 }), false);
+  await git(child, 'branch', '-d', 'release');
+  const interrupted = resumeBranchSwitch(state);
+  const attempt = startSwitchAttempt(undefined, state);
+  const [done, missing] = await plan(interrupted);
+  assert.equal(missing.errorCode, 'ASTRAGIT_GIT_BRANCH_NOT_FOUND');
+  const edit = { kind: 'target', ref: { kind: 'branch', name: 'feature/module' }, base: { kind: 'remote', name: 'origin/feature/module' } };
+  assert.equal(reviseSwitch(interrupted, done, edit, attempt.completed), interrupted);
+  const revised = reviseSwitch(interrupted, missing, edit, attempt.completed);
+  assert.equal(revised.adjusted, true);
+  assert.equal(revised.setId, undefined);
+  assert.deepEqual(revised.targets[0], done.target);
+  assert.deepEqual(state.sets, [set]);
+  const rows = await plan(revised);
+  assert.equal(rows[0].preview.unchanged, true);
+  assert.equal(rows[1].preview?.upstreamRef, 'refs/remotes/origin/feature/module', rows[1].error);
+  assert.equal(await runBranchSwitch(revised, rows, state, attempt, options), true);
+  assert.deepEqual(executed, [['.', 'checkout'], ['apps/child', 'create_branch']]);
+  assert.deepEqual(state.previous.targets, initial.map(repo => ({ path: repo.relativePath, ref: currentRef(repo) })));
+  assert.equal(state.selectedId, undefined);
+  assert.equal(state.incomplete, undefined);
+  assert.deepEqual(state.sets, [set]);
+  assert.equal(await git(child, 'rev-parse', '--symbolic-full-name', '@{u}'), 'refs/remotes/origin/feature/module');
+  const back = { ...state.previous, back: true, name: 'Return' };
+  const returning = await plan(back);
+  assert.equal(reviseSwitch(back, returning[1], edit, new Set()), back);
+  assert.equal(await runBranchSwitch(back, returning, state, startSwitchAttempt(), options), true);
+  assert.deepEqual((await repositories()).map(currentRef), initial.map(currentRef));
+  assert.ok((await getProjectGitRepositorySnapshot(child)).localBranches.includes('feature/module'));
 });
 
 test('stage resolves a submodule merge conflict at the checked-out commit and preserves child edits', async t => {

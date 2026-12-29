@@ -1,4 +1,5 @@
 @import './formControls.css';
+@import './paneDivider.css';
 
 /* Zeus 交互原语层最后加载。业务页面可以选择显式变体，但不能重新定义核心状态。 */
 .macos-ai-app {

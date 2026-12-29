@@ -37,12 +37,13 @@ export class AstraGitApiError extends Error {
   readonly details?: string;
   readonly operationStage?: string;
   readonly operationStatus?: string;
+  readonly savedStash?: string;
   readonly blockedBy?: 'tracked' | 'untracked' | 'both';
   readonly affectedFiles?: string[];
   readonly affectedFileCount?: number;
   override readonly cause?: unknown;
 
-  constructor(input: { status: number; error?: string | null; message: string; recoveryRequired?: boolean; cause?: unknown; retryAfterMs?: number; details?: string; operationStage?: string; operationStatus?: string; blockedBy?: 'tracked' | 'untracked' | 'both'; affectedFiles?: string[]; affectedFileCount?: number }) {
+  constructor(input: { status: number; error?: string | null; message: string; recoveryRequired?: boolean; cause?: unknown; retryAfterMs?: number; details?: string; operationStage?: string; operationStatus?: string; savedStash?: string; blockedBy?: 'tracked' | 'untracked' | 'both'; affectedFiles?: string[]; affectedFileCount?: number }) {
     super(input.message);
     this.name = 'AstraGitApiError';
     this.status = input.status;
@@ -51,6 +52,7 @@ export class AstraGitApiError extends Error {
     if (input.details !== undefined) this.details = input.details;
     if (input.operationStage !== undefined) this.operationStage = input.operationStage;
     if (input.operationStatus !== undefined) this.operationStatus = input.operationStatus;
+    if (input.savedStash !== undefined) this.savedStash = input.savedStash;
     if (input.blockedBy !== undefined) this.blockedBy = input.blockedBy;
     if (input.affectedFiles !== undefined) this.affectedFiles = input.affectedFiles;
     if (input.affectedFileCount !== undefined) this.affectedFileCount = input.affectedFileCount;
@@ -80,7 +82,7 @@ export function isLikelyLocalServerConnectionError(error: unknown): boolean {
 export function createLocalApiTransport(options: { getConnection(): LocalApiConnection; refreshConnection?: () => Promise<LocalApiConnection>; onPerformanceSpan?: (span: AstraGitClientPerformanceSpan) => void }): LocalApiTransport {
   const request = async <T>(path: string, init?: RequestInit, requestOptions?: { readOnly?: boolean }): Promise<T> => {
     const method = (init?.method ?? 'GET').toUpperCase();
-    if (requestOptions?.readOnly && (method !== 'POST' || path !== '/api/projects/scan' && !/^\/api\/projects\/[^/]+\/git\/code-review\/scope$/u.test(path) && !/^\/api\/projects\/[^/]+\/git\/workbench\/repositories\/[^/]+\/(?:stop-tracking-preview|interactive-rebase-preview|patch-preview|patch-export|archive-preview|replay-preview|replay-series-preview|mailbox-preview|submodule-preview|external-tool-preview|lfs-preview|flow-preview|stage-preview|line-diff)$/u.test(path))) throw new Error('Invalid read-only API route.');
+    if (requestOptions?.readOnly && (method !== 'POST' || path !== '/api/projects/scan' && !/^\/api\/projects\/[^/]+\/git\/code-review\/scope$/u.test(path) && !/^\/api\/projects\/[^/]+\/git\/workbench\/repositories\/[^/]+\/(?:stop-tracking-preview|interactive-rebase-preview|patch-preview|patch-export|archive-preview|replay-preview|replay-series-preview|mailbox-preview|branch-switch-preview|submodule-preview|external-tool-preview|lfs-preview|flow-preview|stage-preview|line-diff)$/u.test(path))) throw new Error('Invalid read-only API route.');
     const reading = requestOptions?.readOnly === true || method === 'GET' || method === 'HEAD';
     const traceId = createClientTraceId(path);
     try {
@@ -220,6 +222,7 @@ async function responseError(response: Response, path: string): Promise<AstraGit
     ...(typeof payload?.details === 'string' ? { details: payload.details } : {}),
     ...(typeof payload?.operationStage === 'string' ? { operationStage: payload.operationStage } : {}),
     ...(typeof payload?.operationStatus === 'string' ? { operationStatus: payload.operationStatus } : {}),
+    ...(typeof payload?.savedStash === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(payload.savedStash) ? { savedStash: payload.savedStash } : {}),
     ...(['tracked', 'untracked', 'both'].includes(String(payload?.blockedBy)) ? { blockedBy: payload!.blockedBy as 'tracked' | 'untracked' | 'both' } : {}),
     ...(Array.isArray(payload?.affectedFiles) ? { affectedFiles: payload.affectedFiles.filter((path): path is string => typeof path === 'string').slice(0, 200).map(path => path.slice(0, 4096)) } : {}),
     ...(typeof payload?.affectedFileCount === 'number' && Number.isSafeInteger(payload.affectedFileCount) && payload.affectedFileCount >= 0 ? { affectedFileCount: payload.affectedFileCount } : {}),

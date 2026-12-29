@@ -82,11 +82,21 @@ function parseDisplayDiff(text: string, files: string[], parsedFiles?: GitDiffSu
   return { isRepository: true, files: [...expected], diffText: text, fileDiffs };
 }
 
+/** An aborted metadata read can close before the patch process. Don't report
+ * cancellation until every native reader in this group has been reaped. */
+export async function awaitGitDiffReads<T extends readonly unknown[] | []>(reader: GitHistoryReader, reads: T) {
+  try { return await Promise.all(reads); }
+  catch (error) {
+    if (reader.runtime.signal?.aborted) await Promise.allSettled(reads);
+    throw error;
+  }
+}
+
 /** No partial stdout is usable, even if it contains a syntactically valid first hunk. */
 export async function readGitDisplayDiff(reader: GitHistoryReader, args: string[], paths: string[] | Promise<string[]>, noIndex = false): Promise<GitDiffSummary> {
   // A fixed revision can supply its patch and file list concurrently. Metadata failures
   // must still reject the read, while a failed patch keeps the complete file list.
-  const [files, patch] = await Promise.all([
+  const [files, patch] = await awaitGitDiffReads(reader, [
     paths,
     reader.run([...gitDisplayDiffConfig, ...args], undefined, undefined, maximumBytes, noIndex ? [0, 1] : [0])
       .then(bytes => ({ bytes }), (error: unknown) => ({ error })),

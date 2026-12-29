@@ -19,6 +19,7 @@ import {
   parseGitExternalToolInput,
   parseGitExternalToolConfiguration,
   getProjectGitSubmodules,
+  getProjectGitBranchSwitchPreview,
   getProjectGitSubmodulePreview,
   parseGitSubmoduleChange,
   executeProjectGitAction,
@@ -352,6 +353,13 @@ export class ProjectGitWorkbenchService {
     return this.withReadQuery(signal, async combined => { const resolved = await this.resolveRepository(projectId, repositoryId, combined); return getProjectGitExternalToolPreview(resolved.repository.localPath, input, combined); });
   }
 
+  async previewBranchSwitch(projectId: string, repositoryId: string, value: unknown, signal?: AbortSignal) {
+    const action = parseProjectGitAction(value);
+    if (action.type !== 'checkout' && action.type !== 'checkout_revision' && action.type !== 'create_branch') {
+      throw projectGitError('ASTRAGIT_ACTION_INVALID', '请选择要切换的分支或提交。');
+    }
+    return this.withReadQuery(signal, async combined => getProjectGitBranchSwitchPreview(await this.resolveReadPath(projectId, repositoryId, combined), action, combined));
+  }
   async loadSubmodules(projectId: string, repositoryId: string, signal?: AbortSignal) {
     return this.withReadQuery(signal, async combined => getProjectGitSubmodules(await this.resolveReadPath(projectId, repositoryId, combined), combined));
   }
@@ -565,6 +573,7 @@ export class ProjectGitWorkbenchService {
         throw Object.assign(projectError('ASTRAGIT_GIT_ACTION_REFRESH_FAILED', 'Git 操作已有结果，但刷新仓库状态失败。请刷新核对结果，避免重复执行。'), {
           details: [`action=${action.type}`, `confirmedOutcome=${result.outcome}`, `branch=${result.branch}`, `head=${result.headSha}`, detail].join('\n'),
           operationStage: 'refresh', operationStatus: result.outcome,
+          ...(result.savedStash ? { savedStash: result.savedStash } : {}),
         });
       }
       return {
@@ -719,6 +728,13 @@ export function parseProjectGitAction(value: unknown): ProjectGitAction {
   if (!isRecord(value) || typeof value.type !== 'string') throw projectGitError('ASTRAGIT_ACTION_INVALID', '必须选择受支持的 Git 动作。');
   const stringValue = (key: string): string | undefined => (typeof value[key] === 'string' ? value[key].trim() || undefined : undefined);
   const exactString = (key: string): string | undefined => (typeof value[key] === 'string' ? value[key] : undefined);
+  const switchGuard = () => {
+    if (value.expectedSwitchFingerprint === undefined) return {};
+    if (typeof value.expectedSwitchFingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(value.expectedSwitchFingerprint)) {
+      throw projectGitError('ASTRAGIT_ACTION_INVALID', '分支组合预检信息无效，请重新预检。');
+    }
+    return { expectedSwitchFingerprint: value.expectedSwitchFingerprint };
+  };
   const paths = (): string[] => {
     const candidate = value.paths;
     if (!Array.isArray(candidate) || candidate.some((path) => typeof path !== 'string')) throw projectGitError('ASTRAGIT_PATH_INVALID', 'Git 路径必须是字符串数组。');
@@ -858,11 +874,11 @@ export function parseProjectGitAction(value: unknown): ProjectGitAction {
       return { type: 'update', strategy: value.strategy, smart: value.smart === true };
     }
     case 'checkout':
-      return { type: 'checkout', branchName: stringValue('branchName') ?? '', smart: value.smart === true, stashBeforeCheckout: value.stashBeforeCheckout === true };
+      return { type: 'checkout', branchName: stringValue('branchName') ?? '', smart: value.smart === true, stashBeforeCheckout: value.stashBeforeCheckout === true, ...switchGuard() };
     case 'checkout_revision':
-      return { type: 'checkout_revision', revision: stringValue('revision') ?? '', smart: value.smart === true, stashBeforeCheckout: value.stashBeforeCheckout === true };
+      return { type: 'checkout_revision', revision: stringValue('revision') ?? '', smart: value.smart === true, stashBeforeCheckout: value.stashBeforeCheckout === true, ...switchGuard() };
     case 'create_branch':
-      return { type: 'create_branch', branchName: stringValue('branchName') ?? '', baseRef: stringValue('baseRef'), trackRemote: value.trackRemote === true, smart: value.smart === true, stashBeforeCheckout: value.stashBeforeCheckout === true };
+      return { type: 'create_branch', branchName: stringValue('branchName') ?? '', baseRef: stringValue('baseRef'), trackRemote: value.trackRemote === true, smart: value.smart === true, stashBeforeCheckout: value.stashBeforeCheckout === true, ...switchGuard() };
     case 'delete_branch':
       if (value.force !== undefined && typeof value.force !== 'boolean') throw projectGitError('ASTRAGIT_ACTION_INVALID', '删除分支的强制选项无效。');
       return { type: 'delete_branch', branchName: stringValue('branchName') ?? '', force: value.force === true, expectedTargetHeadSha: stringValue('expectedTargetHeadSha') };
@@ -894,7 +910,7 @@ export function parseProjectGitAction(value: unknown): ProjectGitAction {
       }
       const stashRef = stringValue('stashRef') ?? '';
       return value.type === 'apply_stash'
-        ? { type: 'apply_stash', stashRef, expectedStashHash, pop: value.pop === true }
+        ? { type: 'apply_stash', stashRef, expectedStashHash, pop: value.pop === true, ...switchGuard() }
         : { type: 'drop_stash', stashRef, expectedStashHash };
     }
     default:

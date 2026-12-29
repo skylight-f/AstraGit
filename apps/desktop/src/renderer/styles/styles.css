@@ -3226,29 +3226,6 @@ a {
   width: min(520px, calc(100vw - 16px));
   z-index: 120;
 }
-.project-git-branch-search {
-  align-items: center;
-  border-bottom: 0;
-  display: flex;
-  gap: 8px;
-  padding: 12px 12px;
-}
-.project-git-branch-search svg {
-  color: var(--base-product-muted);
-  flex: 0 0 auto;
-  height: 16px;
-  width: 16px;
-}
-.project-git-branch-search input {
-  background: transparent;
-  border: 0;
-  color: inherit;
-  flex: 1;
-  font: inherit;
-  font-size: 12px;
-  min-width: 0;
-  outline: 0;
-}
 .project-git-branch-popover-scroll {
   overflow: auto;
   scrollbar-gutter: stable;
@@ -4998,59 +4975,22 @@ a {
 }
 /* 主工作台和独立差异窗口共用分隔条，结构样式不依赖主窗口主题。 */
 .git-pane-separator {
+  --base-pane-hit-overhang: var(--base-space-1);
   position: relative;
   z-index: 2;
   background: var(--base-page-background, #f7f8fa);
-  touch-action: none;
-  user-select: none;
-  outline: none;
-}
-.git-pane-separator::before {
-  content: '';
-  position: absolute;
-  /* Enlarge across the split only; extending past its ends creates overflow. */
-}
-.git-pane-separator.is-x::before {
-  inset: 0 -4px;
-}
-.git-pane-separator.is-y::before {
-  inset: -4px 0;
 }
 .git-pane-separator.is-x {
-  width: 8px;
+  align-self: stretch;
+  width: 100%;
   min-height: 0;
   cursor: col-resize;
 }
 .git-pane-separator.is-y {
-  height: 8px;
+  justify-self: stretch;
+  height: 100%;
   min-width: 0;
   cursor: row-resize;
-}
-.git-pane-separator::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 4px;
-  height: 4px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: currentColor;
-  color: color-mix(in srgb, var(--base-product-muted, #7a8495) 65%, transparent);
-  pointer-events: none;
-  transition: color 120ms;
-}
-.git-pane-separator.is-x::after {
-  box-shadow: 0 -8px currentColor, 0 8px currentColor;
-}
-.git-pane-separator.is-y::after {
-  box-shadow: -8px 0 currentColor, 8px 0 currentColor;
-}
-.git-pane-separator[aria-disabled='true'] { cursor: default; }
-.git-pane-separator:hover:not(:disabled):not([aria-disabled='true'])::after,
-.git-pane-separator:focus-visible::after,
-.git-pane-separator[data-dragging]::after {
-  color: var(--base-product-accent, var(--base-brand-primary));
 }
 .project-git-diff-side-head {
   background: var(--base-product-panel-muted);

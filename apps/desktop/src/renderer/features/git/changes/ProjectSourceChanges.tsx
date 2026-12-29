@@ -95,7 +95,6 @@ export function ProjectSourceChanges(props: {
     if (!active || tab !== 'stash') setStashMenu(null);
   }, [active, tab]);
   const [error, setError] = useState<unknown>(null);
-  const operationErrors = useRef<Record<string, string>>({});
   const [feedback, setFeedback] = useState('');
   const [batchAction, setBatchAction] = useState<'commit' | 'commit-push' | 'retry-push' | null>(null);
   const busy = batchAction !== null;
@@ -301,7 +300,6 @@ export function ProjectSourceChanges(props: {
   async function execute(repository: ProjectGitRepositoryWorkbenchItem, action: ProjectGitAction, name: string): Promise<ExecutionOutcome> {
     if (busyRef.current || locked) return null;
     busyRef.current = true; setOperation(gitOperationBusyState(repository.id, action, zh)); onBusyChange(true); setError(''); setFeedback('');
-    delete operationErrors.current[repository.id];
     refreshVersion.current += 1; projectGitWorkbenchCacheEntry(client, project.id).request = null;
     try {
       const result = await client.executeProjectGitAction(project.id, repository.id, action);
@@ -322,8 +320,7 @@ export function ProjectSourceChanges(props: {
       }
       return result.result.outcome;
     } catch (reason) {
-      const summary = reportApplicationError(reason, { language: zh ? 'zh-CN' : 'en', title: gitFailureTitle(action, name, repository.name, zh), detailTitle: label('Git 日志', 'Git log') });
-      operationErrors.current[repository.id] = summary;
+      reportApplicationError(reason, { language: zh ? 'zh-CN' : 'en', title: gitFailureTitle(action, name, repository.name, zh), detailTitle: label('Git 日志', 'Git log') });
       setError(gitFailureText(reason));
       return null;
     }
@@ -466,7 +463,7 @@ export function ProjectSourceChanges(props: {
         </div>
         <button type="button" className="source-git-icon" disabled={locked || loading} onClick={() => void refresh().catch(reason => setError(gitFailureText(reason)))} aria-label={label('刷新项目更改', 'Refresh project changes')} title={label('刷新更改', 'Refresh changes')}><ArrowsClockwise className={loading ? 'is-spinning' : ''} /></button>
       </header>
-      <SourceRepositoryControls projectId={project.id} client={client} zh={zh} repositories={repositories} repository={repository} busy={operation} locked={locked} errorsByRepository={operationErrors.current} onSelectRepository={selectRepository} onExecute={execute} onCommit={focusCommit} />
+      <SourceRepositoryControls projectId={project.id} client={client} zh={zh} repositories={repositories} repository={repository} busy={operation} locked={locked} onSelectRepository={selectRepository} onExecute={execute} />
       {tab === 'commit' ? <>
         <div className="source-git-file-tools">
           <label className="source-git-search"><MagnifyingGlass aria-hidden="true" /><input type="search" value={state.search} onChange={event => update({ search: event.target.value })} aria-label={label('筛选文件', 'Filter files')} placeholder={label('筛选文件…', 'Filter files…')} /></label>

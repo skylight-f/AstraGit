@@ -4,7 +4,7 @@ import { parseGitUnifiedDiff } from './gitUnifiedDiff.js';
 import { gitReadExecutable } from './gitReadExecutable.js';
 export { gitReadExecutable, prepareGitReads } from './gitReadExecutable.js';
 import { readRepositoryContext, readRepositoryStatus, readRepositoryClean, readRepositoryRoot, readRootWorktreeStatus, readSnapshotContext, readRepositoryRevision } from './gitRepositoryState.js';
-import { gitDiffReader, gitDisplayDiffOptions, gitDisplayDiffMetadataOptions, readGitDiffMetadata, readGitDisplayDiff, readWorkspaceGitDiffs, readWorkspaceGitDiffsAtRoot, type GitDiffUnavailableReason } from './gitDiffReader.js';
+import { awaitGitDiffReads, gitDiffReader, gitDisplayDiffOptions, gitDisplayDiffMetadataOptions, readGitDiffMetadata, readGitDisplayDiff, readWorkspaceGitDiffs, readWorkspaceGitDiffsAtRoot, type GitDiffUnavailableReason } from './gitDiffReader.js';
 import { readGitArchivePreview, writeGitArchive } from './gitArchive.js';
 export { parseGitArchiveInput } from './gitArchive.js';
 export type { GitArchiveInput, GitArchiveFormat, GitArchivePreview, GitArchiveResult } from './gitArchive.js';
@@ -50,7 +50,7 @@ import { realpathSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { hasUnresolvedGitConflictMarkers, gitRemoteAddressIssue, type RepositorySetupInput, type UserFacingErrorCause } from '@astragit/shared';
+import { hasUnresolvedGitConflictMarkers, gitRemoteAddressIssue, splitGitRemoteBranch, type RepositorySetupInput, type UserFacingErrorCause } from '@astragit/shared';
 import { commitSelectedPaths } from './gitSelectedCommit.js';
 import { gitCommitOptionArgs, type GitCommitOptions } from './gitCommitOptions.js';
 export { parseGitCommitOptions } from './gitCommitOptions.js';
@@ -165,7 +165,7 @@ export interface ProjectGitRepositorySnapshot {
   rebaseEdit?: GitRebaseEditState | null;
   /** Identifies the index shown for an explicit amend confirmation. */
   indexFingerprint?: string;
-  submodules?: { path: string; initialized: boolean }[];
+  submodules?: { path: string; initialized: boolean; recordedSha?: string }[];
   integrationState?: 'merge' | 'rebase' | 'cherry_pick' | 'revert' | 'am' | null;
   /** Native sequencer is applying changes without automatic commits. */
   integrationNoCommit?: boolean;
@@ -239,9 +239,9 @@ export type ProjectGitAction =
   | { type: 'push'; remote?: string; sourceBranch?: string; targetBranch?: string; setUpstream?: boolean; forceWithLease?: boolean; pushTags?: boolean; pushAllTags?: boolean; expectedHeadSha?: string; expectedBranch?: string }
   | { type: 'pull'; remote?: string; targetBranch?: string; strategy: 'rebase' | 'merge'; commitMerge?: boolean; includeMergeLog?: boolean; noFastForward?: boolean }
   | { type: 'update'; strategy: 'merge' | 'rebase' | 'reset'; smart?: boolean }
-  | { type: 'checkout'; branchName: string; smart?: boolean; stashBeforeCheckout?: boolean }
-  | { type: 'checkout_revision'; revision: string; smart?: boolean; stashBeforeCheckout?: boolean }
-  | { type: 'create_branch'; branchName: string; baseRef?: string; trackRemote?: boolean; smart?: boolean; stashBeforeCheckout?: boolean }
+  | { type: 'checkout'; branchName: string; smart?: boolean; stashBeforeCheckout?: boolean; expectedSwitchFingerprint?: string }
+  | { type: 'checkout_revision'; revision: string; smart?: boolean; stashBeforeCheckout?: boolean; expectedSwitchFingerprint?: string }
+  | { type: 'create_branch'; branchName: string; baseRef?: string; trackRemote?: boolean; smart?: boolean; stashBeforeCheckout?: boolean; expectedSwitchFingerprint?: string }
   | { type: 'delete_branch'; branchName: string; force?: boolean; expectedTargetHeadSha?: string }
   | { type: 'delete_remote_branch'; remote: string; branchName: string; expectedTargetHeadSha: string; expectedRemotePushFingerprint: string }
   | { type: 'set_upstream'; branchName: string; upstreamRef: string | null; expectedUpstreamRef: string | null; expectedTargetHeadSha: string }
@@ -250,7 +250,7 @@ export type ProjectGitAction =
   | { type: 'merge'; branchName: string; commitMerge?: boolean; includeMergeLog?: boolean; noFastForward?: boolean; expectedHeadSha?: string; expectedBranch?: string; expectedSourceHeadSha?: string }
   | { type: 'rebase'; branchName: string }
   | { type: 'stash'; message?: string; includeUntracked?: boolean; keepIndex?: boolean }
-  | { type: 'apply_stash'; stashRef: string; expectedStashHash?: string; pop?: boolean }
+  | { type: 'apply_stash'; stashRef: string; expectedStashHash?: string; pop?: boolean; expectedSwitchFingerprint?: string }
   | { type: 'drop_stash'; stashRef: string; expectedStashHash?: string }
   | { type: 'continue_integration' | 'abort_integration'; kind: 'merge' | 'rebase' | 'cherry_pick' | 'revert' | 'am' };
 
@@ -1512,7 +1512,15 @@ export async function getProjectGitHistory(cwd: string, offset = 0, ref?: string
   return { commits: commits.slice(0, 200), hasMore: commits.length > 200 };
 }
 
-async function readRegisteredSubmodules(cwd: string, index: Promise<string | undefined>): Promise<{ path: string; initialized: boolean }[]> {
+function indexGitlinks(entries: string): Map<string, string> {
+  const links = new Map<string, string>();
+  for (const match of entries.matchAll(/(?:^|\0)160000 ([a-f0-9]+) ([0-3])\t([^\0]+)/gu)) {
+    links.set(match[3]!, match[2] === '0' ? match[1]! : '');
+  }
+  return links;
+}
+
+async function readRegisteredSubmodules(cwd: string, index: Promise<string | undefined>): Promise<NonNullable<ProjectGitRepositorySnapshot['submodules']>> {
   if (!await lstat(join(cwd, '.gitmodules')).catch(() => null)) return [];
   const raw = await readGitStdout(cwd, ['config', '-z', '--file', '.gitmodules', '--get-regexp', '^submodule\\..*\\.path$']);
   const paths = raw
@@ -1522,10 +1530,10 @@ async function readRegisteredSubmodules(cwd: string, index: Promise<string | und
   if (!paths.length) return [];
   requireRepositoryPaths(cwd, paths);
   const entries = await index ?? await readIndexEntries(cwd);
-  const gitlinks = new Set<string>();
-  for (const match of entries.matchAll(/(?:^|\0)160000 [a-f0-9]+ [0-3]\t([^\0]+)/gu)) gitlinks.add(match[1]!);
+  const gitlinks = indexGitlinks(entries);
   return mapWithConcurrency(paths.filter(path => gitlinks.has(path)), 8, async path => ({
     path,
+    recordedSha: gitlinks.get(path),
     initialized: await lstat(join(cwd, path, '.git')).then(() => true, () => false),
   }));
 }
@@ -1630,6 +1638,9 @@ export async function validateProjectGitPushTarget(cwd: string, remote: string, 
 async function executeProjectGitActionInternal(cwd: string, action: ProjectGitAction): Promise<ProjectGitActionResult> {
   const context = await getGitRepositoryContext(cwd).catch(error => { throw Object.assign(error as object, { operationStage: 'preflight', operationStatus: 'failed_before_write' }); });
   if (!context.isRepository) throw gitCoreError('ASTRAGIT_GIT_REPOSITORY_REQUIRED', 'The selected directory is not a Git repository.');
+  if ('expectedSwitchFingerprint' in action && action.expectedSwitchFingerprint !== undefined && context.topLevel !== canonicalFilesystemPath(cwd)) {
+    throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_CHANGED', '仓库根目录已变化，请刷新项目后重新预检。');
+  }
   const repositoryPath = context.topLevel;
   let args: string[];
   let skippedStep: GitWritePreview | undefined;
@@ -1955,6 +1966,12 @@ async function executeProjectGitActionInternal(cwd: string, action: ProjectGitAc
       break;
     case 'create_branch': {
       const branchName = await assertGitBranchFormat(repositoryPath, action.branchName, 'branch');
+      if (action.expectedSwitchFingerprint !== undefined) {
+        // The guarded path appends the exact source only after rereading and
+        // validating it under the write gate, before running any stash.
+        args = ['switch', '-c', branchName];
+        break;
+      }
       if (await readCommitIfPresent(repositoryPath, `refs/heads/${branchName}`)) throw Object.assign(gitCoreError('ASTRAGIT_GIT_BRANCH_EXISTS', `本地分支“${branchName}”已存在。请使用不同名称，或在分支列表中切换到已有分支。`), { operationStage: 'preflight', operationStatus: 'failed_before_write' });
       const requestedBase = action.baseRef?.trim() || '';
       const baseRef = requestedBase ? (action.trackRemote ? await assertGitBranchFormat(repositoryPath, requestedBase, 'base branch') : await resolveCommit(repositoryPath, requestedBase)) : null;
@@ -2037,7 +2054,15 @@ async function executeProjectGitActionInternal(cwd: string, action: ProjectGitAc
       if (action.expectedStashHash !== undefined && await resolveCommit(repositoryPath, stashRef).catch(() => null) !== action.expectedStashHash) {
         throw Object.assign(gitCoreError('ASTRAGIT_GIT_STASH_REF_INVALID', 'The selected stash reference changed. Refresh the stash list and select the entry again.'), { operationStatus: 'failed_before_write' });
       }
-      if (action.type === 'drop_stash') args = ['stash', 'drop', stashRef];
+      if (action.type === 'apply_stash' && action.expectedSwitchFingerprint !== undefined) {
+        const preview = await previewBranchSwitch(context, context.detached ? { type: 'checkout_revision', revision: context.headSha } : { type: 'checkout', branchName: context.branch });
+        if (preview.fingerprint !== action.expectedSwitchFingerprint || preview.changedFiles.length || action.pop || !action.expectedStashHash) {
+          throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_CHANGED', '恢复目标或工作区已变化，请重新检查后再恢复贮藏。');
+        }
+        // A concurrent stash can renumber stash@{n}. Apply the verified object,
+        // keep the stash even after success and restore the staged selection.
+        args = ['-c', 'submodule.recurse=false', 'stash', 'apply', '--index', action.expectedStashHash];
+      } else if (action.type === 'drop_stash') args = ['stash', 'drop', stashRef];
       else args = ['stash', action.pop ? 'pop' : 'apply', stashRef];
       break;
     }
@@ -2063,23 +2088,48 @@ async function executeProjectGitActionInternal(cwd: string, action: ProjectGitAc
     throw Object.assign(gitCoreError('ASTRAGIT_GIT_CHECKOUT_CONFLICTED', `当前仓库存在未解决的冲突，无法切换到${projectGitSwitchTarget(switchingAction)}。请先处理并确认冲突文件；本次切换未执行。`, conflictLog), { operationStage: 'preflight', operationStatus: 'failed_before_write', affectedFiles: switchingStatus.conflictFiles.slice(0, 200), affectedFileCount: switchingStatus.conflictFiles.length });
   }
   if (switchingAction && await readIntegrationState(repositoryPath)) throw Object.assign(gitCoreError('ASTRAGIT_GIT_CHECKOUT_INTEGRATION_ACTIVE', '当前提交整合尚未结束，本次切换未执行。请先继续或终止当前整合。'), { operationStage: 'preflight', operationStatus: 'failed_before_write', affectedFiles: switchingStatus!.fileStatuses.map(file => file.path).slice(0, 200), affectedFileCount: switchingStatus!.fileStatuses.length });
+  let switchPreview: GitBranchSwitchPreview | undefined;
+  if (switchingAction?.expectedSwitchFingerprint !== undefined) {
+    switchPreview = await previewBranchSwitch(context, switchingAction);
+    if (switchPreview.fingerprint !== switchingAction.expectedSwitchFingerprint || switchPreview.unchanged) {
+      throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_CHANGED', '分支、目标提交或本地修改已变化，未执行切换。请重新预检。');
+    }
+    // A tracked checkout needs the full remote ref for Git to configure its
+    // upstream. All other creations can use the reviewed commit directly.
+    if (switchingAction.type === 'create_branch') {
+      if (switchPreview.upstreamRef) args.push('--track', switchPreview.upstreamRef);
+      else args.push(switchPreview.targetSha);
+    }
+    // Override submodule.recurse, including for a parent with unselected children.
+    args.splice(1, 0, '--no-recurse-submodules', '--no-guess', '--no-overwrite-ignore');
+  }
   // 贮藏只由本次确认显式请求；保留该条目，不在目标分支自动恢复。
   let savedStash: string | null = null;
-  if (switchingAction?.stashBeforeCheckout && switchingStatus!.fileStatuses.length) {
+  if (switchingAction?.stashBeforeCheckout && (switchPreview?.changedFiles.length ?? switchingStatus!.fileStatuses.length)) {
     if (switchingAction.type === 'checkout') await assertNamedBranchExists(repositoryPath, switchingAction.branchName);
     const previous = await readCommitIfPresent(repositoryPath, 'refs/stash');
     try {
-      await runGit(repositoryPath, ['stash', 'push', '--include-untracked', '-m', `AstraGit: before switch from ${context.branch}`]);
+      // Stash can run a reset internally. Keep child worktrees out of that
+      // reset even when the user normally enables submodule.recurse.
+      const options = switchPreview ? ['-c', 'submodule.recurse=false'] : [];
+      await runGit(repositoryPath, [...options, 'stash', 'push', '--include-untracked', '-m', `AstraGit: before switch from ${context.branch}`]);
       savedStash = await readCommitIfPresent(repositoryPath, 'refs/stash');
       if (!savedStash || savedStash === previous) throw new Error('Git did not confirm a new stash.');
-      const remaining = await getGitStatus(repositoryPath);
-      if (remaining.fileStatuses.length) throw new Error('Some local changes remain after stashing. Check submodule changes in their own repositories.');
+      const remaining = switchPreview ? (await readSwitchState(repositoryPath)).files : (await getGitStatus(repositoryPath)).fileStatuses;
+      if (remaining.length) throw new Error('Some local changes remain after stashing. Check submodule changes in their own repositories.');
     } catch (error) {
       const retained = savedStash ?? await readCommitIfPresent(repositoryPath, 'refs/stash');
       throw Object.assign(gitCoreError('ASTRAGIT_GIT_CHECKOUT_STASH_OUTCOME_UNKNOWN', '贮藏步骤未确认完成，尚未执行分支切换。请刷新并核对文件与贮藏列表，避免重复贮藏。', gitErrorOutput(error)), { operationStage: 'stash', operationStatus: 'unknown_after_write', ...(retained && retained !== previous ? { savedStash: retained } : {}) });
     }
   }
   try {
+    if (switchPreview?.upstreamRef && switchingAction?.type === 'create_branch') {
+      // A background fetch may have moved this ref during a slow stash.
+      const remote = await readSwitchBranch(repositoryPath, switchPreview.upstreamRef);
+      if (remote.sha !== switchPreview.targetSha) {
+        throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_CHANGED', '远程跟踪分支已变化，请重新预检。');
+      }
+    }
     const output = await operation();
     return await finishProjectGitAction(repositoryPath, action.type, { ...output, ...(savedStash ? { savedStash } : {}) });
   } catch (error) {
@@ -2089,7 +2139,149 @@ async function executeProjectGitActionInternal(cwd: string, action: ProjectGitAc
   }
 }
 
-type ProjectGitSwitchAction = Extract<ProjectGitAction, { type: 'checkout' | 'checkout_revision' | 'create_branch' }>;
+export type ProjectGitSwitchAction = Extract<ProjectGitAction, { type: 'checkout' | 'checkout_revision' | 'create_branch' }>;
+
+export interface GitBranchSwitchPreview {
+  fingerprint: string;
+  headSha: string;
+  branch: string | null;
+  targetSha: string;
+  /** Exact existing or proposed upstream, never an abbreviated ref. */
+  upstreamRef?: string;
+  unchanged: boolean;
+  changedFiles: string[];
+  overlappingFiles: string[];
+  submoduleHeads: Record<string, string>;
+}
+
+/** A set switches only explicitly listed repositories. A dirty child worktree is
+ * not a file edit that can be stashed in its parent. Staged gitlinks, however,
+ * must be handled by the user before changing the parent branch. */
+async function readSwitchState(cwd: string) {
+  const [index, status, integration] = await Promise.all([
+    readIndexEntries(cwd),
+    runGit(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none']),
+    readIntegrationState(cwd),
+  ]);
+  const links = indexGitlinks(index);
+  const { fileStatuses, conflictFiles } = parseGitPorcelainStatus(status.stdout);
+  if (integration || conflictFiles.length) {
+    throw branchManagementFailure('ASTRAGIT_GIT_CHECKOUT_CONFLICTED', '请先完成当前 Git 操作并解决冲突，再切换分支组合。');
+  }
+  // Deleted and replaced gitlinks are absent from the new index. Consult the
+  // old mode too so they cannot pass as ordinary, stashable file deletions.
+  if (fileStatuses.some(file => ['D', 'R', 'T'].includes(file.indexStatus))) {
+    const changes = await runGit(cwd, ['diff', '--cached', '--raw', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', '--diff-filter=DT', 'HEAD', '--']);
+    if (splitNullRecords(changes.stdout).some((record, i) => i % 2 === 0 && record.startsWith(':160000 '))) {
+      throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_STAGED_MODULE', '请先处理父仓库中已暂存的子模块引用。');
+    }
+  }
+  const files = fileStatuses.filter(file => {
+    if (!links.has(file.path)) return true;
+    if (file.indexStatus !== ' ') throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_STAGED_MODULE', '请先处理父仓库中已暂存的子模块引用。');
+    return false;
+  });
+  return { links, files, index: indexFingerprintFor(index) };
+}
+
+async function readSwitchBranch(cwd: string, ref: string) {
+  const output = await requireGitStdout(cwd, ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(objecttype)%09%(symref)%09%(upstream)', ref]);
+  const [, sha, type, symbolic, upstream] = output.split('\n').find(line => line.startsWith(ref + '\t'))?.split('\t') ?? [];
+  if (!sha || type !== 'commit' || symbolic) {
+    throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_CHANGED', '所选分支已变化或不可用，请刷新后重新预检。');
+  }
+  return { sha, upstream: upstream || undefined };
+}
+
+/** Resolve the exact local targets again under the write gate before stashing
+ * or switching. The preview never fetches, creates refs or updates the index. */
+async function previewBranchSwitch(context: GitRepositoryContext, action: ProjectGitSwitchAction): Promise<GitBranchSwitchPreview> {
+  const { topLevel: cwd, headSha } = context;
+  if (!context.isRepository || !headSha) throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_NO_HEAD', '请先在仓库中创建首次提交。');
+  const branch = context.detached ? null : context.branch;
+  let targetSha: string;
+  let upstreamRef: string | undefined;
+  if (action.type === 'checkout_revision') {
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(action.revision)) throw branchManagementFailure('ASTRAGIT_GIT_REF_NOT_FOUND', '请选择完整的提交编号。');
+    targetSha = await resolveCommit(cwd, action.revision);
+  } else {
+    const name = await assertGitBranchFormat(cwd, action.branchName, 'branch');
+    const exists = context.localBranches.includes(name);
+    if (!exists && context.localBranches.some(ref => name.startsWith(ref + '/') || ref.startsWith(name + '/'))) {
+      throw branchManagementFailure('ASTRAGIT_GIT_BRANCH_NAME_CONFLICT', '目标名称与现有分支路径冲突，请更换目标分支。');
+    }
+    if (action.type === 'create_branch') {
+      if (exists) {
+        throw branchManagementFailure('ASTRAGIT_GIT_BRANCH_EXISTS', '本地已有同名分支，请核对后选择。');
+      }
+      if (action.trackRemote) {
+        const remoteRef = action.baseRef?.startsWith('refs/remotes/') ? action.baseRef.slice(13) : '';
+        const remote = splitGitRemoteBranch(remoteRef, context.remotes);
+        if (!remote || remote.branch === 'HEAD' || !context.remoteBranches.includes(remoteRef)) {
+          throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_REMOTE_MISSING', '未找到远程跟踪分支，请先抓取并重新选择。');
+        }
+        upstreamRef = 'refs/remotes/' + remoteRef;
+        targetSha = (await readSwitchBranch(cwd, upstreamRef)).sha;
+      } else if (action.baseRef?.startsWith('refs/heads/')) {
+        if (!context.localBranches.includes(action.baseRef.slice(11))) {
+          throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_BASE_MISSING', '本地起点分支已不存在，请更换起点。');
+        }
+        targetSha = (await readSwitchBranch(cwd, action.baseRef)).sha;
+      } else {
+        if (action.baseRef && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(action.baseRef)) {
+          throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_BASE_MISSING', '请选择本地分支或完整的起点提交。');
+        }
+        targetSha = action.baseRef ? await resolveCommit(cwd, action.baseRef) : headSha;
+      }
+    } else {
+      if (!exists) throw branchManagementFailure('ASTRAGIT_GIT_BRANCH_NOT_FOUND', '本地分支已不存在，请编辑组合后重试。');
+      if (name !== branch && context.worktrees.some(worktree => worktree.branch === name)) {
+        throw branchManagementFailure('ASTRAGIT_GIT_BRANCH_CHECKED_OUT', '目标分支已在其他工作树中签出。');
+      }
+      const local = await readSwitchBranch(cwd, localBranchRef(name));
+      targetSha = local.sha;
+      upstreamRef = local.upstream;
+    }
+  }
+  const state = await readSwitchState(cwd);
+  // A path touched on both sides is a warning. Native switch remains the
+  // authority on whether a local edit can safely travel to the target.
+  let overlappingFiles: string[] = [];
+  if (headSha !== targetSha && state.files.length) {
+    const changes = await runGit(cwd, ['diff-tree', '-r', '-z', '--name-only', '--no-commit-id', '--no-renames', '--ignore-submodules=none', '--no-ext-diff', '--no-textconv', headSha, targetSha, '--']);
+    const touched = new Set(splitNullRecords(changes.stdout));
+    overlappingFiles = state.files.filter(file => touched.has(file.path) || file.originalPath && touched.has(file.originalPath)).map(file => file.path);
+  }
+  const links = new Map<string, string>();
+  if (state.links.size) {
+    const tree = await requireGitStdout(cwd, ['--literal-pathspecs', 'ls-tree', '-z', targetSha, '--', ...state.links.keys()]);
+    for (const match of tree.matchAll(/(?:^|\0)160000 commit ([a-f0-9]+)\t([^\0]+)/gu)) links.set(match[2]!, match[1]!);
+    for (const path of state.links.keys()) {
+      if (!links.has(path)) throw branchManagementFailure('ASTRAGIT_GIT_SWITCH_MODULE_CHANGED', `目标版本移除了子模块“${path}”，请单独切换并核对目录。`);
+    }
+  }
+  const stamps = await mapWithConcurrency(state.files, 8, async file => {
+    const stat = await lstat(join(cwd, file.path)).catch(error => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      throw error;
+    });
+    return [file, stat?.size, stat?.mtimeMs, stat?.ctimeMs];
+  });
+  const target = action.type === 'checkout_revision' ? null : action.branchName;
+  const base = action.type === 'create_branch' ? action.baseRef : undefined;
+  const fingerprint = createHash('sha256').update(JSON.stringify([branch, headSha, action.type, target, targetSha, base, upstreamRef, state.index, stamps])).digest('hex');
+  const unchanged = action.type !== 'create_branch' && branch === target && headSha === targetSha;
+  return { fingerprint, headSha, branch, targetSha, upstreamRef, unchanged, changedFiles: state.files.map(file => file.path), overlappingFiles, submoduleHeads: Object.fromEntries(links) };
+}
+
+export function getProjectGitBranchSwitchPreview(cwd: string, action: ProjectGitSwitchAction, signal?: AbortSignal) {
+  const execution = projectGitExecution.getStore();
+  return projectGitExecution.run({ ...execution, signal, env: { ...execution?.env, GIT_OPTIONAL_LOCKS: '0' } }, async () => {
+    const context = await getGitRepositoryContext(cwd, signal);
+    if (context.topLevel !== canonicalFilesystemPath(cwd)) throw branchManagementFailure('ASTRAGIT_GIT_REPOSITORY_REQUIRED', '仓库已变化，请刷新工作台。');
+    return previewBranchSwitch(context, action);
+  });
+}
 
 function branchManagementFailure(code: string, message: string): Error & { code: string } {
   return Object.assign(gitCoreError(code, message), { operationStage: 'preflight', operationStatus: 'failed_before_write' });
@@ -2338,7 +2530,7 @@ export async function getProjectGitCommitDetail(cwd: string, commitHash: string,
     ? ['stash', 'show', '--include-untracked', ...gitDisplayDiffMetadataOptions, '--numstat', '-z', commit]
     : ['show', '--format=', ...gitDisplayDiffMetadataOptions, '--diff-merges=first-parent', '--numstat', '-z', commit])
     .then(text => parseGitNumStat(text, true));
-  const [rawMetadata, files, diff] = await Promise.all([
+  const [rawMetadata, files, diff] = await awaitGitDiffReads(reader, [
     readGitDiffMetadata(reader, ['show', '-s', '--date=iso-strict', '--format=%H%x00%h%x00%s%x00%an%x00%aI%x00%P%x00%B%x00', commit]),
     fileList,
     readGitDisplayDiff(reader, stashRef
@@ -2377,11 +2569,11 @@ export async function getProjectGitComparisonDiff(cwd: string, branchName: strin
 export async function getProjectGitRevisionsDiff(cwd: string, revisions: [string, string], signal?: AbortSignal): Promise<GitRevisionComparison> {
   if (!Array.isArray(revisions) || revisions.length !== 2 || revisions.some(ref => typeof ref !== 'string' || !ref || ref.length > 4096 || ref.includes('\0'))) throw gitCoreError('ASTRAGIT_GIT_COMPARISON_INVALID', '请选择两个有效提交进行比较。');
   const reader = gitDiffReader(cwd, fileHistoryRuntime(signal));
-  const fixed = await Promise.all([reader.initializeWithRevision(revisions[0]), reader.revision(revisions[1])]);
+  const fixed = await awaitGitDiffReads(reader, [reader.initializeWithRevision(revisions[0]), reader.revision(revisions[1])]);
   if (fixed.some(ref => !ref)) throw gitCoreError('ASTRAGIT_GIT_COMPARISON_INVALID', '所选版本还没有提交，无法进行两提交比较。');
   const fileList = readGitDiffMetadata(reader, ['diff', ...gitDisplayDiffMetadataOptions, '--numstat', '-z', ...fixed, '--', '.'])
     .then(text => parseGitNumStat(text, true));
-  const [files, diff] = await Promise.all([
+  const [files, diff] = await awaitGitDiffReads(reader, [
     fileList,
     readGitDisplayDiff(reader, ['diff', ...gitDisplayDiffOptions, ...fixed, '--', '.'], fileList.then(items => items.map(file => file.path))),
   ]);

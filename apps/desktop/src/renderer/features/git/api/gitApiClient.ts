@@ -51,6 +51,7 @@ export interface GitCommitModelOption {
 }
 
 export interface GitApiClient {
+  previewRepositoryGitBranchSwitch: (projectId: string, repositoryId: string, input: import('@astragit/git-core').ProjectGitSwitchAction, signal?: AbortSignal) => Promise<import('@astragit/git-core').GitBranchSwitchPreview>;
   reviewProjectCode: (projectId: string, input: GitCodeReviewInput, signal?: AbortSignal, onEvent?: (event: GitCodeReviewEvent) => void) => Promise<GitCodeReviewReport>;
   loadCodeReviewScope: (projectId: string, input: GitCodeReviewInput, signal?: AbortSignal) => Promise<GitCodeReviewScope>;
   previewRepositoryGitArchive: (projectId: string, repositoryId: string, input: GitArchiveInput, signal?: AbortSignal) => Promise<GitArchivePreview>;
@@ -212,6 +213,7 @@ export function createGitApiClient(transport: LocalApiTransport): GitApiClient {
     previewRepositoryGitLfs: (projectId, repositoryId, input, signal) => transport.request(`${projectGitPath(projectId)}/workbench/repositories/${encodeURIComponent(repositoryId)}/lfs-preview`, { ...jsonRequest('POST', input), signal }, { readOnly: true }),
     loadRepositoryGitExternalTools: (projectId, repositoryId, signal) => transport.request(`${projectGitPath(projectId)}/workbench/repositories/${encodeURIComponent(repositoryId)}/external-tools`, { signal }),
     previewRepositoryGitExternalTool: (projectId, repositoryId, input, signal) => transport.request(`${projectGitPath(projectId)}/workbench/repositories/${encodeURIComponent(repositoryId)}/external-tool-preview`, { ...jsonRequest('POST', input), signal }, { readOnly: true }),
+    previewRepositoryGitBranchSwitch: (projectId, repositoryId, input, signal) => transport.request(`${projectGitPath(projectId)}/workbench/repositories/${encodeURIComponent(repositoryId)}/branch-switch-preview`, { ...jsonRequest('POST', input), signal }, { readOnly: true }),
     loadRepositoryGitSubmodules: (projectId, repositoryId, signal) => transport.request(`${projectGitPath(projectId)}/workbench/repositories/${encodeURIComponent(repositoryId)}/submodules`, { signal }),
     previewRepositoryGitSubmodule: (projectId, repositoryId, input, signal) => transport.request(`${projectGitPath(projectId)}/workbench/repositories/${encodeURIComponent(repositoryId)}/submodule-preview`, { ...jsonRequest('POST', input), signal }, { readOnly: true }),
     loadRepositoryGitTags: (projectId, repositoryId, query, signal) => { const search = new URLSearchParams(Object.entries(query).flatMap(([key, value]) => value === undefined ? [] : [[key, String(value)]])); return transport.request(`${projectGitPath(projectId)}/workbench/repositories/${encodeURIComponent(repositoryId)}/tags?${search}`, { signal }); },

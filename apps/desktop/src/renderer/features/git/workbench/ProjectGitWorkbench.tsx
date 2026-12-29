@@ -1,4 +1,5 @@
 import { GitFlowDialog } from '../branches/GitFlowDialog.js';
+import { BranchSetProvider } from '../branches/BranchSetControls.js';
 import { GitLfsDialog } from '../files/GitLfsDialog.js';
 import { GitStageReviewDialog } from '../changes/GitStageReviewDialog.js';
 import { GitExternalToolDialog } from '../repository/GitExternalToolDialog.js';
@@ -281,6 +282,8 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
   };
 
   return (
+    <BranchSetProvider key={props.project.id} projectId={props.project.id} client={props.client} repositories={repositories} zh={zh}
+      locked={busy !== null || sourceLocked || needsSshSignIn} onExecute={executeWithResult} onRefresh={refreshWorkbench}>
     <section
       className="project-git-workbench"
       ref={operationNoticeRoot}
@@ -425,9 +428,6 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
                     onExecute={execute}
                     onManageBranch={setBranchManagement}
                     onOpenDiff={openDiffWindow}
-                    onOpenUpdate={() => setUpdateOpen(true)}
-                    onOpenCommit={openCommit}
-                    onOpenPush={openPush}
                     onOpenNewBranch={(baseRef) => {
                       setNewBranchBase(baseRef ?? '');
                       setNewBranchOpen(true);
@@ -887,5 +887,6 @@ export function ProjectGitWorkbench(props: ProjectGitWorkbenchProps) {
         </ModalPortal>
       ) : null}
     </section>
+    </BranchSetProvider>
   );
 }

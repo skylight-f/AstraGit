@@ -140,7 +140,7 @@ export interface ProjectGitRecentRef {
 export interface ProjectGitRepositorySnapshot {
   rebaseEdit?: import('@astragit/git-core').GitRebaseEditState | null;
   indexFingerprint?: string;
-  submodules?: { path: string; initialized: boolean }[];
+  submodules?: { path: string; initialized: boolean; recordedSha?: string }[];
   branch: string;
   detached: boolean;
   headTags: string[];
@@ -244,9 +244,9 @@ export type ProjectGitAction =
   | { type: 'push'; remote?: string; sourceBranch?: string; targetBranch?: string; setUpstream?: boolean; forceWithLease?: boolean; pushTags?: boolean; pushAllTags?: boolean; expectedHeadSha?: string; expectedBranch?: string }
   | { type: 'pull'; remote?: string; targetBranch?: string; strategy: 'rebase' | 'merge'; commitMerge?: boolean; includeMergeLog?: boolean; noFastForward?: boolean }
   | { type: 'update'; strategy: 'merge' | 'rebase' | 'reset'; smart?: boolean }
-  | { type: 'checkout'; branchName: string; smart?: boolean; stashBeforeCheckout?: boolean }
-  | { type: 'checkout_revision'; revision: string; smart?: boolean; stashBeforeCheckout?: boolean }
-  | { type: 'create_branch'; branchName: string; baseRef?: string; trackRemote?: boolean; smart?: boolean; stashBeforeCheckout?: boolean }
+  | { type: 'checkout'; branchName: string; smart?: boolean; stashBeforeCheckout?: boolean; expectedSwitchFingerprint?: string }
+  | { type: 'checkout_revision'; revision: string; smart?: boolean; stashBeforeCheckout?: boolean; expectedSwitchFingerprint?: string }
+  | { type: 'create_branch'; branchName: string; baseRef?: string; trackRemote?: boolean; smart?: boolean; stashBeforeCheckout?: boolean; expectedSwitchFingerprint?: string }
   | { type: 'delete_branch'; branchName: string; force?: boolean; expectedTargetHeadSha?: string }
   | { type: 'delete_remote_branch'; remote: string; branchName: string; expectedTargetHeadSha: string; expectedRemotePushFingerprint: string }
   | { type: 'set_upstream'; branchName: string; upstreamRef: string | null; expectedUpstreamRef: string | null; expectedTargetHeadSha: string }
@@ -255,7 +255,7 @@ export type ProjectGitAction =
   | { type: 'merge'; branchName: string; commitMerge?: boolean; includeMergeLog?: boolean; noFastForward?: boolean; expectedHeadSha?: string; expectedBranch?: string; expectedSourceHeadSha?: string }
   | { type: 'rebase'; branchName: string }
   | { type: 'stash'; message?: string; includeUntracked?: boolean; keepIndex?: boolean }
-  | { type: 'apply_stash'; stashRef: string; expectedStashHash?: string; pop?: boolean }
+  | { type: 'apply_stash'; stashRef: string; expectedStashHash?: string; pop?: boolean; expectedSwitchFingerprint?: string }
   | { type: 'drop_stash'; stashRef: string; expectedStashHash?: string }
   | { type: 'continue_integration' | 'abort_integration'; kind: 'merge' | 'rebase' | 'cherry_pick' | 'revert' | 'am' };
 

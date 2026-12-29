@@ -192,6 +192,10 @@
   border-block: 1px solid var(--base-workspace-divider);
   padding: 8px 0;
 }
+.git-branch-repositories:first-child {
+  border-block-start: 0;
+  padding-block-start: 0;
+}
 .git-branch-repositories > button,
 .git-reference-tree button {
   display: flex;
@@ -445,19 +449,8 @@
 .macos-ai-app.zeus-shell .project-git-browser-layout[data-view='changes'] > .project-git-browser-content {
   container: git-changes / inline-size;
 }
-.project-git-changes-layout > .git-separator-files.is-x::before {
-  inset-inline: -7px;
-}
-.project-git-changes-layout > .git-separator-files::after {
-  width: 3px;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--base-product-accent, var(--base-brand-primary));
-  box-shadow: none;
-  opacity: 0;
-}
-.project-git-changes-layout > .git-separator-files:is(:hover:not([aria-disabled='true']), :focus-visible, [data-dragging])::after {
-  opacity: 1;
+.project-git-changes-layout > .git-separator-files {
+  --base-pane-hit-overhang: 7px;
 }
 @container git-changes (min-width: 860px) {
   .macos-ai-app.zeus-shell .project-git-browser-layout[data-view='changes'] .project-git-changes-layout {
@@ -704,24 +697,14 @@
   white-space: nowrap;
 }
 .git-history-column-divider {
+  --base-pane-divider-rest: var(--base-product-line);
+  --base-pane-line-inset: var(--base-space-1);
   position: absolute;
   inset-block: 0;
   inset-inline-end: -8px;
   width: 8px;
   z-index: 1;
   cursor: col-resize;
-  touch-action: none;
-  user-select: none;
-}
-.git-history-column-divider::after {
-  content: '';
-  position: absolute;
-  inset: 4px 4px;
-  border-inline-start: 1px solid var(--base-product-line);
-}
-.git-history-column-divider:is(:hover, :focus-visible, [data-dragging])::after {
-  border-color: var(--base-product-accent);
-  background: var(--base-product-accent);
 }
 .macos-ai-app.zeus-shell .project-git-workbench .project-git-commit-row {
   height: var(--base-git-history-row-height);
@@ -814,6 +797,7 @@
 }
 .macos-ai-app .project-git-branch-popover > .project-git-branch-search {
   flex-shrink: 0;
+  margin: var(--base-space-2) var(--base-space-2) 0;
 }
 .macos-ai-app .project-git-branch-popover > .project-git-branch-popover-scroll {
   min-block-size: 0;
